@@ -21,5 +21,5 @@ export function isVerified(user) {
 }
 
 export function modeLabel(mode) {
-  return mode === "borrow" ? "Free lending" : mode === "rent" ? "For rent" : "Borrow or rent";
+  return mode === "borrow" ? "Free lending" : "For rent";
 }

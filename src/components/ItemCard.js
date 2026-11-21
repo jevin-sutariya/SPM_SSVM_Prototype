@@ -6,7 +6,9 @@ import { StatusBadge } from "./StatusBadge.js";
 export function ItemCard(state, listing) {
   const owner = state.users.find((user) => user.id === listing.ownerId);
   const availability = getListingAvailability(state, listing);
-  const price = listing.mode === "borrow" ? "Free to borrow" : `${money(listing.price)} / day`;
+  const price = listing.mode === "borrow"
+    ? "Free to borrow"
+    : `${money(listing.price)} / day`;
   const isPaused = listing.status === "paused";
   return `<article class="card item-card">
     ${listing.image

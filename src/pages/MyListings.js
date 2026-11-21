@@ -11,7 +11,7 @@ export function MyListings({ state, ui }) {
         : b.createdAt.localeCompare(a.createdAt))
     .filter((listing) => listing.status !== "deleted" || ui.showDeleted);
   const filtered = rows.filter((listing) => ui.mode === "all" ||
-    (ui.mode === "borrow" ? ["borrow", "both"].includes(listing.mode) : ["rent", "both"].includes(listing.mode)));
+    listing.mode === ui.mode);
 
   return `<div class="item-title-row"><div><h1>My Listings</h1><p class="muted">Create and manage the items you share with campus.</p></div><div class="actions"><a class="btn ghost" href="#/owner">Owner dashboard</a><a class="btn primary" href="#/listing/new">+ Create listing</a></div></div>
     <div class="toolbar">

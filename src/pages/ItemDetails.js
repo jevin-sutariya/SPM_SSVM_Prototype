@@ -8,7 +8,7 @@ export function ItemDetails({ state, listingId }) {
   if (!listing || listing.status === "deleted") return '<div class="empty">This listing is no longer available.</div>';
   const owner = state.users.find((user) => user.id === listing.ownerId);
   const availability = getListingAvailability(state, listing);
-  const canRent = ["rent", "both"].includes(listing.mode);
+  const canRent = listing.mode === "rent";
   const isMine = listing.ownerId === state.currentUserId;
   const unavailable = listing.status !== "active";
   return `<a class="btn ghost" href="#/browse">← Back to browse</a>
@@ -38,7 +38,7 @@ export function ItemDetails({ state, listingId }) {
               <div class="field"><label for="pickup-date">Pickup date</label><input id="pickup-date" type="date" name="pickupDate" min="${futureDate(0)}" value="${futureDate(1)}" required></div>
               <div class="field"><label for="return-date">Return date</label><input id="return-date" type="date" name="returnDate" min="${futureDate(1)}" value="${futureDate(3)}" required></div>
             </div>
-            ${canRent ? `<div class="field"><label for="request-mode">Request type</label><select name="requestMode" id="request-mode"><option value="rent">Rent · ${money(listing.price)} per day</option>${listing.mode === "both" ? '<option value="borrow">Free borrowing</option>' : ""}</select></div>` : '<input type="hidden" name="requestMode" value="borrow">'}
+            ${canRent ? `<div class="field"><label for="request-mode">Request type</label><select name="requestMode" id="request-mode"><option value="rent">Rent · ${money(listing.price)} per day</option></select></div>` : '<input type="hidden" name="requestMode" value="borrow">'}
             <div id="request-estimate" class="summary" aria-live="polite"></div>
             <div class="error-text" data-error role="alert"></div><button class="btn primary">Send booking request</button>
           </form>

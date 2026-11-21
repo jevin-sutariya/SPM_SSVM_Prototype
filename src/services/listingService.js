@@ -30,11 +30,10 @@ export function getListingAvailability(state, listing) {
 export function searchListings(state, userId, filters) {
   const query = filters.query.trim().toLowerCase();
   return state.listings.filter((listing) => {
-    if (listing.status === "deleted" || listing.ownerId === userId) return false;
+    if (listing.status !== "active" || listing.ownerId === userId) return false;
     const owner = state.users.find((user) => user.id === listing.ownerId);
     const content = [listing.name, listing.description, listing.keywords, listing.category, owner?.name].join(" ").toLowerCase();
-    const modeMatch = filters.mode === "all" ||
-      (filters.mode === "borrow" ? ["borrow", "both"].includes(listing.mode) : ["rent", "both"].includes(listing.mode));
+    const modeMatch = filters.mode === "all" || listing.mode === filters.mode;
     return modeMatch && (filters.category === "All categories" || listing.category === filters.category) &&
       (!query || content.includes(query));
   });
@@ -50,7 +49,7 @@ export function saveListing(state, userId, values, listingId) {
     throw new Error("Enter valid non-negative amounts for price, deposit, and item value.");
   }
   if (values.mode === "borrow" && values.price !== 0) throw new Error("Free borrowing listings must have a daily rental price of $0.");
-  if (["rent", "both"].includes(values.mode) && values.price <= 0) throw new Error("Rental and both-mode listings need a daily rental price greater than $0.");
+  if (values.mode === "rent" && values.price <= 0) throw new Error("Rental listings need a daily rental price greater than $0.");
 
   const existing = listingId ? getListing(state, listingId) : null;
   if (listingId && (!existing || existing.ownerId !== userId)) throw new Error("You can only edit your own listing.");

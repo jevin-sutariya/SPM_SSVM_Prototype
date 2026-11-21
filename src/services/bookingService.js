@@ -11,7 +11,7 @@ function randomCode() {
 }
 
 function rentalPrice(listing, requestedMode) {
-  return requestedMode === "rent" && ["rent", "both"].includes(listing.mode) ? Number(listing.price) : 0;
+  return requestedMode === "rent" && listing.mode === "rent" ? Number(listing.price) : 0;
 }
 
 export function getBooking(state, id) {
@@ -54,8 +54,8 @@ export function createRequest(state, borrowerId, input) {
     throw new Error("Those dates overlap an approved booking. Choose different dates.");
   }
   if (!["borrow", "rent"].includes(requestMode) ||
-      (requestMode === "rent" && !["rent", "both"].includes(listing.mode)) ||
-      (requestMode === "borrow" && !["borrow", "both"].includes(listing.mode))) {
+      (requestMode === "rent" && listing.mode !== "rent") ||
+      (requestMode === "borrow" && listing.mode !== "borrow")) {
     throw new Error("This listing does not support the selected borrowing mode.");
   }
 

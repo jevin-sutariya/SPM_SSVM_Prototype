@@ -44,7 +44,7 @@ export function createDemoData() {
       {
         id: "listing-projector", ownerId: "user-manush", name: "4K Projector",
         description: "Portable Epson projector with remote, power cable and HDMI cable.",
-        keywords: "projector video presentation", category: "Electronics", value: 600, mode: "both",
+        keywords: "projector video presentation", category: "Electronics", value: 600, mode: "rent",
         price: 12, deposit: 80, availability: "Evenings after 5pm", pickup: "Library entrance",
         image: "", status: "active", createdAt: now.toISOString()
       },

@@ -28,10 +28,9 @@ export function CreateListing({ state, listingId }) {
           <div class="field"><label for="listing-mode">Lending mode</label><select id="listing-mode" name="mode" data-listing-mode required>
             <option value="borrow" ${listing?.mode === "borrow" ? "selected" : ""}>Borrow (free)</option>
             <option value="rent" ${listing?.mode === "rent" ? "selected" : ""}>Rent</option>
-            <option value="both" ${listing?.mode === "both" ? "selected" : ""}>Both borrow and rent</option>
           </select></div>
           <div class="field"><label for="listing-price">Daily rental price ($)</label><input id="listing-price" type="number" name="price" data-rental-price min="0" step="0.01" value="${value("price", "0")}" ${borrowOnly ? "disabled" : ""}>
-            <small data-price-help>${borrowOnly ? "Free borrowing has no rental charge." : "Required for rent and both modes."}</small>
+            <small data-price-help>${borrowOnly ? "Free borrowing has no rental charge." : "Required for rental listings."}</small>
           </div>
         </div>
         <div class="two-col">

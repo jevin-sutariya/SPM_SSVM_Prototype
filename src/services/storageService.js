@@ -40,6 +40,13 @@ export async function loadState() {
 
   const manush = state.users.find((user) => user.email?.toLowerCase() === "manush@borrowit.demo");
   let migratedAssignments = false;
+  let migratedModes = false;
+  state.listings.forEach((listing) => {
+    if (listing.mode === "both") {
+      listing.mode = "rent";
+      migratedModes = true;
+    }
+  });
   if (manush) {
     const manushListings = new Set(
       state.listings.filter((listing) => ["graphing calculator", "4k projector"].includes(listing.name?.trim().toLowerCase()))
@@ -70,7 +77,7 @@ export async function loadState() {
       migratedCredentials = true;
     }
   }
-  if (migratedCredentials || migratedAssignments || !stored || state.currentUserId !== legacyUserId) saveState(state);
+  if (migratedCredentials || migratedAssignments || migratedModes || !stored || state.currentUserId !== legacyUserId) saveState(state);
 
   return { state, warning };
 }

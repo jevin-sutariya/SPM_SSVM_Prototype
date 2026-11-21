@@ -480,7 +480,7 @@ function handleChange(event) {
       price.disabled = borrowingOnly;
       if (borrowingOnly) price.value = "0";
     }
-    if (help) help.textContent = borrowingOnly ? "Free borrowing has no rental charge." : "Required for rent and both modes.";
+    if (help) help.textContent = borrowingOnly ? "Free borrowing has no rental charge." : "Required for rental listings.";
   } else if (target.matches('input[type="checkbox"][name^="check-"]')) {
     const form = target.closest('form[data-form="complete-checklist"]');
     const submit = form?.querySelector('button[type="submit"], button:not([type])');
