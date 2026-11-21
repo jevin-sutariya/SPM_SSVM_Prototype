@@ -35,7 +35,16 @@ import {
 import { deleteListing, saveListing, searchListings, toggleListing } from "./services/listingService.js";
 import { serviceFee, settleCleanReturn } from "./services/paymentService.js";
 import { openDispute, resolveDispute, reviewDispute } from "./services/disputeService.js";
-import { setAutomaticVerification, startManualVerification, completeManualVerification } from "./services/verificationService.js";
+import {
+  setAutomaticVerification,
+  startManualVerification,
+  completeManualVerification,
+  sendEmailVerification,
+  completeEmailVerification,
+  completeGovernmentIdStep,
+  completeSelfieStep,
+  resetVerificationDemo
+} from "./services/verificationService.js";
 import { collectImages, readImage } from "./utils/validation.js";
 import { CHECKLIST_LABELS, SESSION_KEY, STORE_KEY } from "./utils/constants.js";
 import { dayCount } from "./utils/dateUtils.js";
@@ -317,6 +326,25 @@ async function submitForm(form) {
       navigate(`booking/${encodeURIComponent(booking.id)}`);
       showToast(`Dispute ${dispute.id} opened. Deposit held pending review.`);
     }
+
+    if (formType === "verify-government-id") {
+      if (!data.get("governmentId") || !form.elements.governmentId.files.length) throw new Error("Choose a demo government-ID preview.");
+      if (!data.get("simulationConsent")) throw new Error("Confirm that this is a prototype submission.");
+      completeGovernmentIdStep(state.users.find((user) => user.id === state.currentUserId));
+      saveState(state);
+      render();
+      showToast("Demo ID preview submitted. Continue to the selfie step.");
+      return;
+    }
+
+    if (formType === "verify-selfie") {
+      if (!form.elements.selfie.files.length) throw new Error("Choose a demo selfie preview.");
+      if (!data.get("simulationConsent")) throw new Error("Confirm that this is a prototype submission.");
+      completeSelfieStep(state.users.find((user) => user.id === state.currentUserId));
+      saveState(state);
+      render();
+      showToast("Demo selfie submitted. Final manual review is ready.");
+    }
   } catch (error) {
     setFormError(form, error.message);
   } finally {
@@ -414,6 +442,35 @@ function handleClick(event) {
   } else if (action === "verify-auto") {
     setAutomaticVerification(state.users.find((user) => user.id === state.currentUserId));
     saveAndRender("Demo verification complete.");
+  } else if (action === "verify-email-send") {
+    const user = state.users.find((item) => item.id === state.currentUserId);
+    sendEmailVerification(user);
+    saveState(state);
+    render();
+    let remaining = 5;
+    const countdown = window.setInterval(() => {
+      const target = document.querySelector("[data-email-countdown]");
+      if (!target) {
+        window.clearInterval(countdown);
+        return;
+      }
+      remaining -= 1;
+      target.textContent = String(Math.max(0, remaining));
+    }, 1000);
+    window.setTimeout(() => {
+      window.clearInterval(countdown);
+      const currentUser = state.users.find((item) => item.id === state.currentUserId);
+      if (currentUser && currentUser.verificationSteps?.emailSent) {
+        completeEmailVerification(currentUser);
+        saveState(state);
+        if (location.hash === "#/verify") render();
+        showToast("Demo email automatically verified.");
+      }
+    }, 5000);
+  } else if (action === "verify-email") {
+    const user = state.users.find((item) => item.id === state.currentUserId);
+    completeEmailVerification(user);
+    saveAndRender("Demo email verified.");
   } else if (action === "verify-manual") {
     startManualVerification(state.users.find((user) => user.id === state.currentUserId));
     saveAndRender("Manual demo verification is pending.");
@@ -422,6 +479,9 @@ function handleClick(event) {
       completeManualVerification(state.users.find((user) => user.id === state.currentUserId));
       saveAndRender("Manual demo verification completed.");
     } catch (error) { showToast(error.message); }
+  } else if (action === "verify-reset") {
+    resetVerificationDemo(state.users.find((user) => user.id === state.currentUserId));
+    saveAndRender("Verification demo reset.");
   } else if (action === "dispute-review") {
     try {
       const dispute = state.disputes.find((item) => item.id === id);
@@ -440,7 +500,7 @@ function handleClick(event) {
 
 async function previewImages(input) {
   const form = input.closest("form");
-  const preview = form?.querySelector("[data-evidence-preview], [data-phase-image-preview], [data-image-preview]");
+  const preview = form?.querySelector("[data-evidence-preview], [data-phase-image-preview], [data-image-preview], [data-verification-preview]");
   if (!preview) return;
   preview.replaceChildren();
   const files = [...input.files].slice(0, 5);
@@ -461,7 +521,20 @@ function handleChange(event) {
   const target = event.target;
   if (target.matches('[type="file"]')) {
     previewImages(target);
+    const form = target.closest("form");
+    if (form?.dataset.form?.startsWith("verify-")) {
+      const button = form.querySelector("button");
+      button.disabled = !(target.files.length && form.elements.simulationConsent?.checked);
+    }
     return;
+  }
+  if (target.matches('input[name="simulationConsent"]')) {
+    const form = target.closest("form");
+    if (form?.dataset.form?.startsWith("verify-")) {
+      const fileInput = form.querySelector('input[type="file"]');
+      const button = form.querySelector("button");
+      button.disabled = !(fileInput?.files.length && target.checked);
+    }
   }
   if (target.matches('[data-filter="category"]')) {
     ui.category = target.value;
