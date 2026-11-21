@@ -105,7 +105,6 @@
     if (options.listingId) ui.selectedListingId = options.listingId;
     if (options.bookingId) ui.selectedBookingId = options.bookingId;
     if (options.receiptId) ui.selectedReceiptId = options.receiptId;
-    if (route === "add-listing") ui.editListingId = null;
     render();
     window.scrollTo(0, 0);
   }
@@ -337,7 +336,7 @@
   function renderListings() {
     const mine = state.listings.filter((listing) => listing.ownerId === state.currentUserId);
     const rows = [...mine].sort((a, b) => ui.sort === "price-low" ? a.price - b.price : ui.sort === "price-high" ? b.price - a.price : b.createdAt.localeCompare(a.createdAt));
-    return `<div class="item-title-row"><div><h1>My Listings</h1><p class="muted">Create and manage the items you share with campus.</p></div><button class="btn primary" data-action="navigate" data-route="add-listing">+ Create listing</button></div>
+    return `<div class="item-title-row"><div><h1>My Listings</h1><p class="muted">Create and manage the items you share with campus.</p></div><button class="btn primary" data-action="new-listing">+ Create listing</button></div>
       ${!isVerified(currentUser()) ? '<div class="notice warn">Identity verification is required to publish listings. You can draft a listing, but publishing is restricted.</div>' : ""}
       <div class="toolbar"><label class="small">Sort by <select data-filter="sort"><option value="newest" ${ui.sort === "newest" ? "selected" : ""}>Date added</option><option value="price-low" ${ui.sort === "price-low" ? "selected" : ""}>Price: low to high</option><option value="price-high" ${ui.sort === "price-high" ? "selected" : ""}>Price: high to low</option></select></label><div class="filters"><button class="chip ${ui.mode === "all" ? "active" : ""}" data-action="listing-filter" data-mode="all">All modes</button><button class="chip ${ui.mode === "borrow" ? "active" : ""}" data-action="listing-filter" data-mode="borrow">Free lending</button><button class="chip ${ui.mode === "rent" ? "active" : ""}" data-action="listing-filter" data-mode="rent">For rent</button></div></div>
       <div class="grid">${rows.filter((listing) => ui.mode === "all" || (ui.mode === "borrow" ? listing.mode === "borrow" || listing.mode === "both" : listing.mode === "rent" || listing.mode === "both")).map((listing) => `<article class="card">
@@ -734,6 +733,7 @@
     else if (action === "listing-filter") { ui.mode = button.dataset.mode; render(); }
     else if (action === "open-listing") navigate("detail", { listingId: id });
     else if (action === "open-booking") navigate("booking", { bookingId: id });
+    else if (action === "new-listing") { ui.editListingId = null; navigate("add-listing"); }
     else if (action === "edit-listing") { ui.editListingId = id; navigate("add-listing"); }
     else if (action === "toggle-listing") {
       const listing = listingById(id);
