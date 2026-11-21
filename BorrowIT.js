@@ -2,6 +2,9 @@
   "use strict";
 
   const STORE_KEY = "borrowit-v11";
+  const SESSION_KEY = `${STORE_KEY}:user`;
+  const DAY_MS = 24 * 60 * 60 * 1000;
+  const LATE_FEE_PER_24_HOURS = 5;
   const categories = ["Electronics", "Tools", "Student essentials", "Other"];
   const disputeKinds = ["Item damaged", "Missing accessories", "Item condition disagreement at pickup", "Item not returned", "Other"];
   const checklistLabels = ["Item and accessories are present", "No new visible damage", "All listed accessories are included", "Photos accurately show the item's condition"];
@@ -44,8 +47,7 @@
       requests: [],
       bookings: [],
       transactions: [],
-      disputes: [],
-      currentUserId: null
+      disputes: []
     };
   }
 
@@ -57,10 +59,53 @@
     if (!state || !Array.isArray(state.users) || !Array.isArray(state.listings) || !Array.isArray(state.requests) || !Array.isArray(state.bookings) || !Array.isArray(state.transactions) || !Array.isArray(state.disputes)) {
       throw new Error("The saved demo data is incomplete.");
     }
-    if (state.currentUserId && !state.users.some((user) => user.id === state.currentUserId)) state.currentUserId = null;
   } catch (error) {
     state = seedData();
     storageWarning = `Saved demo data could not be read and was reset: ${error.message}`;
+  }
+
+  let tabUserId = null;
+  try {
+    tabUserId = sessionStorage.getItem(SESSION_KEY);
+  } catch (error) {
+    storageWarning = `${storageWarning ? `${storageWarning} ` : ""}Session state could not be read: ${error.message}`;
+  }
+  const legacyUserId = state.currentUserId;
+  state.currentUserId = state.users.some((user) => user.id === tabUserId)
+    ? tabUserId
+    : state.users.some((user) => user.id === legacyUserId) ? legacyUserId : null;
+  if (tabUserId && !state.currentUserId) {
+    try {
+      sessionStorage.removeItem(SESSION_KEY);
+    } catch (error) {
+      storageWarning = `${storageWarning ? `${storageWarning} ` : ""}Invalid session state could not be cleared: ${error.message}`;
+    }
+  }
+  if (state.currentUserId && !tabUserId) {
+    try {
+      sessionStorage.setItem(SESSION_KEY, state.currentUserId);
+    } catch (error) {
+      storageWarning = `${storageWarning ? `${storageWarning} ` : ""}Session state could not be saved: ${error.message}`;
+    }
+  }
+  let sampleAssignmentsUpdated = false;
+  const secondOwner = state.users.find((user) => user.email.toLowerCase() === "david@borrowit.demo");
+  if (secondOwner) {
+    const secondOwnerListingIds = new Set(
+      state.listings.filter((listing) => ["graphing calculator", "4k projector"].includes(listing.name.trim().toLowerCase())).map((listing) => listing.id)
+    );
+    state.listings.forEach((listing) => {
+      if (secondOwnerListingIds.has(listing.id) && listing.ownerId !== secondOwner.id) {
+        listing.ownerId = secondOwner.id;
+        sampleAssignmentsUpdated = true;
+      }
+    });
+    state.requests.forEach((request) => {
+      if (secondOwnerListingIds.has(request.listingId) && request.status === "pending" && request.ownerId !== secondOwner.id) {
+        request.ownerId = secondOwner.id;
+        sampleAssignmentsUpdated = true;
+      }
+    });
   }
 
   const ui = { route: state.currentUserId ? "browse" : "auth", authMode: "login", query: "", category: "All categories", mode: "all", selectedListingId: null, editListingId: null, selectedBookingId: null, selectedReceiptId: null, sort: "newest" };
@@ -69,11 +114,20 @@
 
   function save() {
     try {
-      localStorage.setItem(STORE_KEY, JSON.stringify(state));
+      if (state.currentUserId) sessionStorage.setItem(SESSION_KEY, state.currentUserId);
+      else sessionStorage.removeItem(SESSION_KEY);
     } catch (error) {
-      showToast(`Could not save demo data: ${error.message}`);
+      showToast(`Could not save this tab's sign-in state: ${error.message}`);
+    }
+    try {
+      const sharedData = { ...state };
+      delete sharedData.currentUserId;
+      localStorage.setItem(STORE_KEY, JSON.stringify(sharedData));
+    } catch (error) {
+      showToast(`Could not save shared demo data: ${error.message}`);
     }
   }
+  if (sampleAssignmentsUpdated) save();
   function userById(id) { return state.users.find((user) => user.id === id); }
   function currentUser() { return userById(state.currentUserId); }
   function listingById(id) { return state.listings.find((listing) => listing.id === id); }
@@ -128,6 +182,16 @@
     <main class="main">${storageWarning ? `<div class="notice warn">${escapeHtml(storageWarning)}</div>` : ""}${content}</main>
     <div class="footer-note">BorrowIT demo only. Identity checks and payments are simulated; no government ID or real money is processed.</div>`;
   }
+  function demoAccountDetails() {
+    return [
+      { label: "Owner", email: "owner@borrowit.demo" },
+      { label: "Borrower", email: "borrower@borrowit.demo" },
+      { label: "Second owner", email: "david@borrowit.demo" }
+    ].map(({ label, email }) => {
+      const account = state.users.find((user) => user.email.toLowerCase() === email);
+      return account ? `${label}: ${escapeHtml(account.email)} / ${escapeHtml(account.password)}` : "";
+    }).filter(Boolean).join("<br>");
+  }
   function render() {
     const routes = {
       auth: renderAuth,
@@ -170,7 +234,7 @@
         <div class="field"><label for="login-password">Password</label><input id="login-password" name="password" type="password" autocomplete="current-password" required></div>
         <div class="error-text" data-error></div><div class="actions"><button class="btn teal">Log in</button><button type="button" class="btn ghost" data-action="forgot">Forgot password?</button></div>
       </form>
-      <div class="notice"><b>Demo accounts</b><br>Owner: owner@borrowit.demo / BorrowIT1<br>Borrower: borrower@borrowit.demo / BorrowIT1<br>Second owner: david@borrowit.demo / BorrowIT1</div>
+      <div class="notice" id="demo-account-info"><b>Demo accounts</b><br>${demoAccountDetails()}</div>
       <div class="actions"><button type="button" class="btn primary" data-action="demo-login" data-email="owner@borrowit.demo">Continue as owner</button><button type="button" class="btn ghost" data-action="auth-mode" data-mode="register">Create account</button></div>
     </section>`;
   }
@@ -182,8 +246,30 @@
       <div class="error-text" data-error></div><div class="actions"><button class="btn teal">Reset password</button><button type="button" class="btn ghost" data-action="navigate" data-route="auth">Back to login</button></div></form></section>`;
   }
   function activeListings() { return state.listings.filter((listing) => listing.status === "active" && listing.ownerId !== state.currentUserId); }
+  function listingAvailability(listing) {
+    const today = dateString(new Date());
+    const reservations = state.bookings
+      .filter((booking) => booking.listingId === listing.id && ["approved", "active", "returning", "disputed"].includes(booking.status) && booking.returnDate >= today)
+      .sort((a, b) => a.pickupDate.localeCompare(b.pickupDate));
+    if (!reservations.length) return null;
+    const first = reservations[0];
+    let availableDate = first.returnDate;
+    for (const next of reservations.slice(1)) {
+      if (next.pickupDate > availableDate) break;
+      if (next.returnDate > availableDate) availableDate = next.returnDate;
+    }
+    return {
+      status: first.status === "active" || first.status === "returning" ? "On loan" : "Reserved",
+      pickupDate: first.pickupDate,
+      availableDate
+    };
+  }
+  function displayDate(date) {
+    return new Date(`${date}T12:00:00`).toLocaleDateString(undefined, { month: "short", day: "numeric", year: "numeric" });
+  }
   function listingCard(listing) {
     const owner = userById(listing.ownerId);
+    const availability = listingAvailability(listing);
     const price = listing.mode === "borrow" ? "Free to borrow" : `${money(listing.price)} / day`;
     return `<article class="card item-card">
       ${listing.image ? `<img class="item-image" src="${escapeHtml(listing.image)}" alt="${escapeHtml(listing.name)}">` : `<div class="item-image" aria-hidden="true">⌂</div>`}
@@ -192,6 +278,7 @@
       <div class="small">${escapeHtml(listing.description)}</div>
       <div class="meta-row"><span>${modeLabel(listing.mode)}</span><span>${listing.deposit ? `Refundable deposit: ${money(listing.deposit)}` : "No deposit"}</span></div>
       <div class="meta-row">${owner && isVerified(owner) ? '<span class="badge">✓ Verified owner</span>' : ""}<span>Value: ${money(listing.value)}</span></div>
+      ${availability ? `<div class="notice warn">${availability.status} ${displayDate(availability.pickupDate)}–${displayDate(availability.availableDate)} · Available from ${displayDate(availability.availableDate)}</div>` : `<div class="notice good">Available now · ${escapeHtml(listing.availability || "By arrangement")}</div>`}
       <div class="actions"><button class="btn teal" type="button" data-action="open-listing" data-id="${escapeHtml(listing.id)}">View details</button></div></div></article>`;
   }
   function renderBrowse() {
@@ -222,6 +309,7 @@
       <h1 style="margin-top:15px">${escapeHtml(listing.name)}</h1><div class="meta-row"><span>${escapeHtml(listing.category)}</span><span>${owner && isVerified(owner) ? '<span class="badge">✓ Verified owner</span>' : "Owner not verified"}</span><span>Declared value: ${money(listing.value)}</span></div>
       <p style="white-space:pre-line">${escapeHtml(listing.description)}</p><p><b>Availability:</b> ${escapeHtml(listing.availability)}<br><b>Pickup:</b> ${escapeHtml(listing.pickup)}</p>
       <div class="summary"><div class="summary-row"><span>Borrowing mode</span><strong>${modeLabel(listing.mode)}</strong></div><div class="summary-row"><span>Daily rental charge</span><strong>${canRent ? `${money(listing.price)} / day` : "Free"}</strong></div><div class="summary-row"><span>Refundable deposit</span><strong class="held">${listing.deposit ? money(listing.deposit) + " (held)" : "None"}</strong></div></div>
+      ${availability ? `<div class="notice warn">${availability.status} ${displayDate(availability.pickupDate)}–${displayDate(availability.availableDate)} · Available from ${displayDate(availability.availableDate)}</div>` : `<div class="notice good">Available now · ${escapeHtml(listing.availability || "By arrangement")}</div>`}
       ${owner ? `<p class="small muted">Listed by ${escapeHtml(owner.name)}${isVerified(owner) ? " · identity verified" : ""}</p>` : ""}
       ${listing.ownerId === state.currentUserId ? '<div class="notice">This is your listing. Manage it in My Listings.</div>' : `<form data-form="request-booking" data-id="${escapeHtml(listing.id)}">
       <div class="two-col"><div class="field"><label for="pickup-date">Pickup date</label><input id="pickup-date" type="date" name="pickupDate" min="${futureDate(0)}" value="${futureDate(1)}" required></div>
@@ -247,10 +335,15 @@
       ${rows.length ? `<h2 style="margin-top:20px">Bookings</h2><div class="grid">${rows.map((booking) => {
       const listing = currentListingForBooking(booking);
       const role = currentRole(booking);
+      const bookingAvailability = listingAvailability(listing);
+      const actionLabel = booking.status === "active" ? "Return item" : booking.status === "returning" ? "Continue return" : booking.status === "approved" ? "Continue pickup" : "View booking";
+      const action = booking.status === "active" ? "start-return" : "open-booking";
       return `<article class="card"><div class="item-title-row"><h3>${escapeHtml(listing.name)}</h3><span class="status ${booking.status}">${escapeHtml(booking.status)}</span></div>
         <p class="small muted">${role === "owner" ? `Borrower: ${escapeHtml(userById(booking.borrowerId)?.name || "Campus member")}` : `Owner: ${escapeHtml(userById(booking.ownerId)?.name || "Campus member")}`} · ${escapeHtml(booking.pickupDate)} → ${escapeHtml(booking.returnDate)}</p>
+        <p class="small">Item status: ${booking.status === "approved" ? "Reserved" : booking.status === "active" || booking.status === "returning" ? "On loan" : booking.status === "done" ? "Returned" : escapeHtml(booking.status)}</p>
+        ${bookingAvailability ? `<p class="small">Next available: ${displayDate(bookingAvailability.availableDate)}</p>` : ""}
         <p class="small">Rental ${money(booking.rentalFee)} · deposit ${money(booking.depositAmount)} (${escapeHtml(booking.depositStatus)})</p>
-        <button class="btn teal" data-action="open-booking" data-id="${escapeHtml(booking.id)}">View booking</button></article>`;
+        <button class="btn teal" data-action="${action}" data-id="${escapeHtml(booking.id)}">${actionLabel}</button></article>`;
     }).join("")}</div>` : ""}`;
   }
   function updateRequestEstimate() {
@@ -295,11 +388,13 @@
     const mine = rows[role] || {};
     const allChecked = checklistLabels.every((_, index) => mine[index]);
     const confirmed = booking[`${phase}Confirmed`][role];
+    const evidence = booking[`${phase}Evidence`] || [];
     return `<form class="card" data-form="complete-checklist" data-id="${escapeHtml(booking.id)}" data-phase="${phase}">
       <h3>${phase === "pickup" ? "Pickup condition checklist" : "Return condition checklist"}</h3>
-      <p class="small muted">Check each statement and confirm for yourself. Both parties must complete their own checklist. Photo evidence is optional.</p>
+      <p class="small muted">Check each statement and confirm for yourself. Both parties must complete their own checklist. Add photos of the item's condition as evidence.</p>
       ${checklistLabels.map((label, index) => `<label class="checkline"><input type="checkbox" name="check-${index}" ${mine[index] ? "checked" : ""} ${confirmed ? "disabled" : ""}><span>${escapeHtml(label)}</span></label>`).join("")}
-      <div class="field"><label>Photo evidence (optional)</label><input type="file" name="evidence" accept="image/*" multiple ${confirmed ? "disabled" : ""}><small>Images are resized for the demo and stored on this device.</small></div>
+      <div class="field"><label>${phase === "pickup" ? "Pickup condition photos" : "Return condition photos"}</label><input type="file" name="evidence" accept="image/*" multiple ${confirmed ? "disabled" : ""}><small>Photo evidence is optional; images are resized and stored on this device.</small>
+      <div class="evidence-preview" data-evidence-preview>${evidence.map((photo) => `<img class="evidence" src="${escapeHtml(photo)}" alt="${phase === "pickup" ? "Pickup" : "Return"} condition evidence">`).join("")}</div></div>
       ${(phase === "return" && role === "owner") ? `<div class="field"><label>Owner's condition decision</label><select name="condition" ${confirmed ? "disabled" : ""}><option value="acceptable" ${booking.condition !== "damage" ? "selected" : ""}>Returned in acceptable condition</option><option value="damage" ${booking.condition === "damage" ? "selected" : ""}>Report damage or missing accessories</option></select></div>` : ""}
       ${phase === "return" ? `<div class="field"><label>Return notes (optional)</label><textarea name="returnNotes" maxlength="500" ${confirmed ? "disabled" : ""}>${escapeHtml(booking.returnNotes || "")}</textarea></div>` : ""}
       <div class="actions"><button class="btn teal" ${confirmed || !allChecked ? "disabled" : ""}>${confirmed ? "Checklist confirmed ✓" : "Save checklist and confirm"}</button></div>
@@ -315,20 +410,24 @@
     const owner = userById(booking.ownerId);
     const transaction = state.transactions.find((entry) => entry.bookingId === booking.id);
     const dispute = state.disputes.find((entry) => entry.bookingId === booking.id);
-    const phase = booking.status === "active" || booking.status === "returning" || booking.status === "disputed" ? "return" : "pickup";
+    const phase = ["active", "returning", "return-pending", "disputed", "done"].includes(booking.status) ? "return" : "pickup";
     const codes = booking[`${phase}Codes`];
+    const returnPreview = booking.status === "active" ? calculateReturnSettlement(booking, new Date()) : null;
     return `<button class="btn ghost" data-action="navigate" data-route="bookings">← My bookings</button>
       <section class="card" style="margin-top:12px"><div class="item-title-row"><h1>${escapeHtml(listing.name)}</h1><span class="status ${booking.status}">${escapeHtml(booking.status)}</span></div>
       <div class="meta-row"><span>Booking ${escapeHtml(booking.id)}</span><span>${escapeHtml(booking.pickupDate)} → ${escapeHtml(booking.returnDate)}</span></div>
       <p class="small">Borrower: ${escapeHtml(borrower?.name || "Campus member")} ${isVerified(borrower) ? '<span class="badge">✓ Verified</span>' : ""}<br>Owner: ${escapeHtml(owner?.name || "Campus member")} ${isVerified(owner) ? '<span class="badge">✓ Verified</span>' : ""}</p>
       ${booking.status === "active" ? `<div class="notice good">Rental active · remaining time <span class="countdown" data-countdown="${escapeHtml(booking.returnDeadline || `${booking.returnDate}T23:59:59`)}"></span><br>Pickup confirmed ${booking.pickupAt ? new Date(booking.pickupAt).toLocaleString() : ""} · return deadline ${escapeHtml(booking.returnDate)}</div>` : ""}
-      <div class="summary"><div class="summary-row"><span>Rental fee (${booking.days} day${booking.days === 1 ? "" : "s"})</span><strong>${money(booking.rentalFee)}</strong></div><div class="summary-row"><span>Service fee</span><strong>${money(booking.serviceFee)}</strong></div><div class="summary-row"><span>Refundable deposit</span><strong class="held">${money(booking.depositAmount)} · ${escapeHtml(booking.depositStatus)}</strong></div><div class="summary-row total"><span>Simulated charge</span><strong>${money(booking.rentalFee + booking.serviceFee)}</strong></div></div>
+      <div class="summary"><div class="summary-row"><span>Rental fee (${booking.days} booked day${booking.days === 1 ? "" : "s"})</span><strong>${money(booking.rentalFee)}</strong></div><div class="summary-row"><span>Service fee</span><strong>${money(booking.serviceFee)}</strong></div><div class="summary-row"><span>Refundable deposit</span><strong class="held">${money(booking.depositAmount)} · ${escapeHtml(booking.depositStatus)}</strong></div><div class="summary-row total"><span>Simulated charge</span><strong>${money(booking.rentalFee + booking.serviceFee)}</strong></div>
+      ${booking.settlement ? `<div class="summary-row"><span>Rental refund (${booking.settlement.daysRefunded} unused day${booking.settlement.daysRefunded === 1 ? "" : "s"})</span><strong>${money(booking.settlement.rentalRefund)}</strong></div><div class="summary-row"><span>Service fee refund</span><strong>${money(booking.settlement.serviceFeeRefund)}</strong></div><div class="summary-row"><span>Late fee (${booking.settlement.latePeriods} × 24h)</span><strong>${money(booking.settlement.lateFee)}</strong></div><div class="summary-row"><span>Final simulated rental days</span><strong>${booking.settlement.daysCharged}</strong></div>` : ""}
+      </div>
+      ${booking.status === "active" ? `<div class="notice">Early return: minimum rental is 24 hours; unused booked days are refunded after both return checklists are confirmed. Late fee: ${money(LATE_FEE_PER_24_HOURS)} per started 24-hour period after the deadline.${returnPreview?.rentalRefund ? ` Estimated rental refund if returned now: ${money(returnPreview.rentalRefund)}.` : ""}${returnPreview?.lateFee ? ` Estimated late fee if returned now: ${money(returnPreview.lateFee)}.` : ""} The deposit is released after both return checklists unless a dispute is opened.</div>` : ""}
       ${transaction ? `<div class="notice">Payment status: <b>${escapeHtml(transaction.paymentStatus)}</b>. Deposit status: <b>${escapeHtml(transaction.depositStatus)}</b>. Simulated only; no money moved.</div>` : ""}
+      ${booking.status === "approved" && !booking.pickupCodes ? `<div class="actions"><button class="btn primary" data-action="start-pickup" data-id="${escapeHtml(booking.id)}">Start pickup and reveal my code</button></div><div class="notice">After both people exchange their private pickup codes, the pickup checklist and photo evidence form unlock below.</div>` : ""}
       ${booking.status === "approved" || (booking.status === "returning" && phase === "pickup") ? `${phaseCodes(booking, "pickup", role)}${renderChecklist(booking, "pickup", role)}` : ""}
-      ${booking.status === "active" || booking.status === "returning" || booking.status === "disputed" ? `${phaseCodes(booking, "return", role)}${renderChecklist(booking, "return", role)}` : ""}
-      ${booking.status === "approved" && !booking.pickupCodes ? `<div class="actions"><button class="btn primary" data-action="start-pickup" data-id="${escapeHtml(booking.id)}">Start pickup and reveal my code</button></div>` : ""}
-      ${booking.status === "active" && !booking.returnCodes ? `<div class="actions"><button class="btn primary" data-action="start-return" data-id="${escapeHtml(booking.id)}">Start return process</button></div>` : ""}
-      ${booking.status === "done" ? `<div class="notice good">Return completed. Deposit ${escapeHtml(booking.depositStatus)}. The rental payment and platform commission are recorded as a simulation.</div>` : ""}
+      ${booking.status === "active" && !booking.returnCodes ? `<div class="actions"><button class="btn primary" data-action="start-return" data-id="${escapeHtml(booking.id)}">Start return checklist and reveal my code</button></div><div class="notice">Both people must exchange return codes before the condition checklist and photo evidence form unlock.</div>` : ""}
+      ${["active", "returning", "return-pending", "disputed", "done"].includes(booking.status) ? `${phaseCodes(booking, "return", role)}${renderChecklist(booking, "return", role)}` : ""}
+      ${booking.status === "done" ? `<div class="notice good">Return checklists confirmed. ${booking.settlement?.rentalRefund || booking.settlement?.serviceFeeRefund ? `${money(booking.settlement.rentalRefund + booking.settlement.serviceFeeRefund)} for unused rental days and recalculated service fees is marked as a simulated refund. ` : ""}${booking.settlement?.lateFee ? `${money(booking.settlement.lateFee)} in late fees is marked as a simulated charge. ` : ""}Deposit ${escapeHtml(booking.depositStatus)}. No actual payment or refund occurred.</div>` : ""}
       ${booking.status === "disputed" ? `<div class="notice warn">Dispute ${dispute ? escapeHtml(dispute.status) : "open"} · deposit remains held pending review.</div>` : ""}
       ${dispute ? `<div class="card"><b>Dispute ${escapeHtml(dispute.status)}</b><p class="small">${escapeHtml(dispute.category)} — ${escapeHtml(dispute.description)}</p><button class="btn ghost" data-action="navigate" data-route="disputes">View dispute details</button></div>` : `<button class="btn ghost" style="margin-top:14px" data-action="dispute-form" data-id="${escapeHtml(booking.id)}">Open a dispute</button>`}
       </section>`;
@@ -339,11 +438,15 @@
     return `<div class="item-title-row"><div><h1>My Listings</h1><p class="muted">Create and manage the items you share with campus.</p></div><button class="btn primary" data-action="new-listing">+ Create listing</button></div>
       ${!isVerified(currentUser()) ? '<div class="notice warn">Identity verification is required to publish listings. You can draft a listing, but publishing is restricted.</div>' : ""}
       <div class="toolbar"><label class="small">Sort by <select data-filter="sort"><option value="newest" ${ui.sort === "newest" ? "selected" : ""}>Date added</option><option value="price-low" ${ui.sort === "price-low" ? "selected" : ""}>Price: low to high</option><option value="price-high" ${ui.sort === "price-high" ? "selected" : ""}>Price: high to low</option></select></label><div class="filters"><button class="chip ${ui.mode === "all" ? "active" : ""}" data-action="listing-filter" data-mode="all">All modes</button><button class="chip ${ui.mode === "borrow" ? "active" : ""}" data-action="listing-filter" data-mode="borrow">Free lending</button><button class="chip ${ui.mode === "rent" ? "active" : ""}" data-action="listing-filter" data-mode="rent">For rent</button></div></div>
-      <div class="grid">${rows.filter((listing) => ui.mode === "all" || (ui.mode === "borrow" ? listing.mode === "borrow" || listing.mode === "both" : listing.mode === "rent" || listing.mode === "both")).map((listing) => `<article class="card">
+      <div class="grid">${rows.filter((listing) => ui.mode === "all" || (ui.mode === "borrow" ? listing.mode === "borrow" || listing.mode === "both" : listing.mode === "rent" || listing.mode === "both")).map((listing) => {
+      const availability = listingAvailability(listing);
+      return `<article class="card">
       <div class="item-title-row"><h3>${escapeHtml(listing.name)}</h3><span class="status ${listing.status}">${escapeHtml(listing.status)}</span></div>
+      ${availability ? `<p class="small">${availability.status} ${displayDate(availability.pickupDate)}–${displayDate(availability.availableDate)} · Next available ${displayDate(availability.availableDate)}</p>` : '<p class="small muted">No active bookings · Available now</p>'}
       <div class="meta-row"><span>${modeLabel(listing.mode)}</span><span>${listing.mode === "borrow" ? "Free" : `${money(listing.price)}/day`}</span><span>Deposit ${money(listing.deposit)}</span></div>
       <p class="small muted">${escapeHtml(listing.availability)} · ${escapeHtml(listing.pickup)}</p>
-      <div class="actions"><button class="btn ghost" data-action="edit-listing" data-id="${escapeHtml(listing.id)}">Edit</button><button class="btn ghost" data-action="toggle-listing" data-id="${escapeHtml(listing.id)}">${listing.status === "paused" ? "Unpause" : "Pause"}</button><button class="btn danger" data-action="delete-listing" data-id="${escapeHtml(listing.id)}">Delete</button></div></article>`).join("") || '<div class="empty" style="grid-column:1/-1">No listings in this filter. Create your first campus listing.</div>'}</div>`;
+      <div class="actions"><button class="btn ghost" data-action="edit-listing" data-id="${escapeHtml(listing.id)}">Edit</button><button class="btn ghost" data-action="toggle-listing" data-id="${escapeHtml(listing.id)}">${listing.status === "paused" ? "Unpause" : "Pause"}</button><button class="btn danger" data-action="delete-listing" data-id="${escapeHtml(listing.id)}">Delete</button></div></article>`;
+    }).join("") || '<div class="empty" style="grid-column:1/-1">No listings in this filter. Create your first campus listing.</div>'}</div>`;
   }
   function renderListingForm() {
     const listing = ui.editListingId ? listingById(ui.editListingId) : null;
@@ -386,7 +489,7 @@
     return `<h1>Transactions</h1><p class="muted">A local simulated ledger; it never charges a card or transfers money.</p><div class="grid">${rows.map((transaction) => `<article class="card">
       <div class="item-title-row"><h3>${escapeHtml(transaction.itemName)}</h3><span class="status">${escapeHtml(transaction.paymentStatus)}</span></div>
       <p class="small muted">Booking ${escapeHtml(transaction.bookingId)} · ${new Date(transaction.createdAt).toLocaleString()}</p>
-      <div class="meta-row"><span>Rental ${money(transaction.rentalFee)}</span><span>Platform commission ${money(transaction.serviceFee)}</span><span>Owner payout (simulated) ${money(transaction.rentalFee - transaction.serviceFee)}</span><span>Deposit ${money(transaction.depositAmount)} · ${escapeHtml(transaction.depositStatus)}</span></div>
+      <div class="meta-row"><span>Rental ${money(transaction.finalRentalFee ?? transaction.rentalFee)}</span><span>Platform commission ${money(transaction.finalServiceFee ?? transaction.serviceFee)}</span><span>Owner payout (simulated) ${money((transaction.finalRentalFee ?? transaction.rentalFee) - (transaction.finalServiceFee ?? transaction.serviceFee))}</span><span>Rental refund ${money(transaction.rentalRefund)}</span><span>Service refund ${money(transaction.serviceFeeRefund)}</span><span>Late fee ${money(transaction.lateFee)}</span><span>Deposit ${money(transaction.depositAmount)} · ${escapeHtml(transaction.depositStatus)}</span></div>
       <button class="btn ghost" data-action="receipt" data-id="${escapeHtml(transaction.id)}">View simulated receipt</button></article>`).join("")}</div>`;
   }
   function renderReceipt() {
@@ -394,7 +497,7 @@
     if (!transaction || (transaction.borrowerId !== state.currentUserId && transaction.ownerId !== state.currentUserId)) return '<div class="empty">Receipt not found.</div>';
     return `<button class="btn ghost" data-action="navigate" data-route="transactions">← Transactions</button><section class="receipt" style="max-width:620px;margin:16px auto">
       <h1>BorrowIT simulated receipt</h1><p class="muted">No actual charge, deposit hold, or transfer has occurred.</p>
-      <div class="summary"><div class="summary-row"><span>Item</span><strong>${escapeHtml(transaction.itemName)}</strong></div><div class="summary-row"><span>Booking ID</span><strong>${escapeHtml(transaction.bookingId)}</strong></div><div class="summary-row"><span>Rental dates</span><strong>${escapeHtml(transaction.pickupDate)} → ${escapeHtml(transaction.returnDate)}</strong></div><div class="summary-row"><span>Rental charge (simulated)</span><strong>${money(transaction.rentalFee)}</strong></div><div class="summary-row"><span>Platform commission (simulated)</span><strong>${money(transaction.serviceFee)}</strong></div><div class="summary-row"><span>Owner payout (simulated)</span><strong>${money(transaction.rentalFee - transaction.serviceFee)}</strong></div><div class="summary-row"><span>Refundable deposit</span><strong>${money(transaction.depositAmount)} · ${escapeHtml(transaction.depositStatus)}</strong></div><div class="summary-row total"><span>Simulated payment status</span><strong>${escapeHtml(transaction.paymentStatus)}</strong></div></div>
+      <div class="summary"><div class="summary-row"><span>Item</span><strong>${escapeHtml(transaction.itemName)}</strong></div><div class="summary-row"><span>Booking ID</span><strong>${escapeHtml(transaction.bookingId)}</strong></div><div class="summary-row"><span>Rental dates</span><strong>${escapeHtml(transaction.pickupDate)} → ${escapeHtml(transaction.returnDate)}</strong></div><div class="summary-row"><span>Booked rental charge (simulated)</span><strong>${money(transaction.rentalFee)}</strong></div><div class="summary-row"><span>Early-return rental refund (simulated)</span><strong>${money(transaction.rentalRefund)}</strong></div><div class="summary-row"><span>Service-fee refund (simulated)</span><strong>${money(transaction.serviceFeeRefund)}</strong></div><div class="summary-row"><span>Final rental charge</span><strong>${money(transaction.finalRentalFee ?? transaction.rentalFee)}</strong></div><div class="summary-row"><span>Platform commission (simulated)</span><strong>${money(transaction.finalServiceFee ?? transaction.serviceFee)}</strong></div><div class="summary-row"><span>Late fee (simulated)</span><strong>${money(transaction.lateFee)}</strong></div><div class="summary-row"><span>Owner payout (simulated)</span><strong>${money((transaction.finalRentalFee ?? transaction.rentalFee) - (transaction.finalServiceFee ?? transaction.serviceFee))}</strong></div><div class="summary-row"><span>Refundable deposit</span><strong>${money(transaction.depositAmount)} · ${escapeHtml(transaction.depositStatus)}</strong></div><div class="summary-row"><span>Deposit refund (simulated)</span><strong>${money(transaction.depositRefund)}</strong></div><div class="summary-row total"><span>Net simulated rental charge</span><strong>${money((transaction.finalRentalFee ?? transaction.rentalFee) + (transaction.finalServiceFee ?? transaction.serviceFee) + (transaction.lateFee || 0))}</strong></div><div class="summary-row"><span>Simulated payment status</span><strong>${escapeHtml(transaction.paymentStatus)}</strong></div></div>
       <p class="small muted">Receipt date: ${new Date(transaction.createdAt).toLocaleString()}</p></section>`;
   }
   function renderProfile() {
@@ -431,7 +534,7 @@
       <form data-form="create-dispute" data-id="${escapeHtml(booking.id)}">
       <div class="field"><label>Dispute category</label><select name="category" required>${disputeKinds.map((kind) => `<option>${escapeHtml(kind)}</option>`).join("")}</select></div>
       <div class="field"><label>Description</label><textarea name="description" maxlength="1200" required placeholder="Describe what happened and what resolution you are requesting."></textarea></div>
-      <div class="field"><label>Additional photo evidence (optional)</label><input type="file" name="evidence" accept="image/*" multiple></div>
+      <div class="field"><label>Additional photo evidence (optional)</label><input type="file" name="evidence" accept="image/*" multiple><div class="evidence-preview" data-evidence-preview></div></div>
       <div class="error-text" data-error></div><div class="actions"><button class="btn danger">Submit dispute</button><button class="btn ghost" type="button" data-action="open-booking" data-id="${escapeHtml(booking.id)}">Cancel</button></div></form></section>`;
   }
   function renderDisputes() {
@@ -487,6 +590,74 @@
     for (const file of files) images.push(await imageData(file));
     return [...existing, ...images].slice(0, 5);
   }
+  async function previewEvidence(input) {
+    const form = input.closest("form");
+    const preview = form && form.querySelector("[data-evidence-preview]");
+    if (!preview) return;
+    preview.innerHTML = "";
+    try {
+      for (const file of [...input.files].slice(0, 5)) {
+        const image = document.createElement("img");
+        image.className = "evidence";
+        image.alt = "Selected condition photo preview";
+        image.src = await imageData(file);
+        preview.appendChild(image);
+      }
+    } catch (error) {
+      setFormError(form, error.message);
+    }
+  }
+  function calculateReturnSettlement(booking, returnedAt) {
+    const returnedTime = returnedAt.getTime();
+    const pickupTime = Date.parse(booking.pickupAt || `${booking.pickupDate}T00:00:00`);
+    const deadline = Date.parse(booking.returnDeadline || `${booking.returnDate}T23:59:59`);
+    const early = Number.isFinite(deadline) && returnedTime < deadline;
+    const overdueMs = Number.isFinite(deadline) ? Math.max(0, returnedTime - deadline) : 0;
+    const latePeriods = Math.ceil(overdueMs / DAY_MS);
+    const elapsedMs = Number.isFinite(pickupTime) ? Math.max(0, returnedTime - pickupTime) : booking.days * DAY_MS;
+    const elapsedDays = Math.max(1, Math.ceil(elapsedMs / DAY_MS));
+    const daysCharged = early ? Math.min(booking.days, elapsedDays) : booking.days;
+    const dailyRate = booking.days > 0 ? booking.rentalFee / booking.days : 0;
+    const finalRentalFee = Math.round(dailyRate * daysCharged * 100) / 100;
+    const finalServiceFee = serviceFee(finalRentalFee);
+    const rentalRefund = early ? Math.max(0, Math.round((booking.rentalFee - finalRentalFee) * 100) / 100) : 0;
+    const serviceFeeRefund = early ? Math.max(0, Math.round((booking.serviceFee - finalServiceFee) * 100) / 100) : 0;
+    return {
+      returnedAt: returnedAt.toISOString(),
+      early,
+      daysCharged,
+      daysRefunded: Math.max(0, booking.days - daysCharged),
+      finalRentalFee,
+      finalServiceFee,
+      rentalRefund,
+      serviceFeeRefund,
+      latePeriods,
+      lateFee: latePeriods * LATE_FEE_PER_24_HOURS
+    };
+  }
+  function settleCleanReturn(booking) {
+    const settlement = calculateReturnSettlement(booking, new Date());
+    booking.settlement = settlement;
+    booking.status = "done";
+    booking.settledAt = settlement.returnedAt;
+    setDepositStatus(booking, booking.depositAmount ? "Released (simulated)" : "No deposit");
+    const transaction = state.transactions.find((entry) => entry.bookingId === booking.id);
+    if (transaction) {
+      transaction.finalRentalFee = settlement.finalRentalFee;
+      transaction.finalServiceFee = settlement.finalServiceFee;
+      transaction.rentalRefund = settlement.rentalRefund;
+      transaction.serviceFeeRefund = settlement.serviceFeeRefund;
+      transaction.lateFee = settlement.lateFee;
+      transaction.latePeriods = settlement.latePeriods;
+      transaction.depositRefund = booking.depositAmount;
+      transaction.returnedAt = settlement.returnedAt;
+      const outcomes = [];
+      if (settlement.rentalRefund + settlement.serviceFeeRefund > 0) outcomes.push(`Early-return refund ${money(settlement.rentalRefund + settlement.serviceFeeRefund)} (simulated)`);
+      if (settlement.lateFee > 0) outcomes.push(`Late fee ${money(settlement.lateFee)} charged (simulated)`);
+      transaction.paymentStatus = outcomes.join("; ") || "Simulated charge settled";
+    }
+    return settlement;
+  }
   function setDepositStatus(booking, status) {
     booking.depositStatus = status;
     const transaction = state.transactions.find((entry) => entry.bookingId === booking.id);
@@ -500,6 +671,7 @@
       borrowerId: booking.borrowerId, ownerId: booking.ownerId, pickupDate: booking.pickupDate, returnDate: booking.returnDate,
       rentalFee: booking.rentalFee, serviceFee: booking.serviceFee, depositAmount: booking.depositAmount,
       paymentStatus: "Simulated charge recorded", depositStatus: booking.depositAmount ? "Held (simulated)" : "No deposit",
+      finalRentalFee: booking.rentalFee, finalServiceFee: booking.serviceFee, rentalRefund: 0, serviceFeeRefund: 0, lateFee: 0, depositRefund: 0,
       createdAt: new Date().toISOString()
     };
     state.transactions.unshift(transaction);
@@ -651,12 +823,12 @@
       } else if (phase === "return" && bothConfirmed) {
         if (booking.condition === "damage") startDispute(booking, "Item damaged", booking.returnNotes || "Condition issue noted at return.");
         else {
-          booking.status = "done";
-          setDepositStatus(booking, booking.depositAmount ? "Released (simulated)" : "No deposit");
-          const transaction = state.transactions.find((entry) => entry.bookingId === booking.id);
-          if (transaction) transaction.paymentStatus = "Simulated charge settled";
-          booking.settledAt = new Date().toISOString();
-          showToast("Return complete. Deposit release is simulated; no money was transferred.");
+          const settlement = settleCleanReturn(booking);
+          const outcomes = [];
+          if (settlement.daysRefunded) outcomes.push(`${settlement.daysRefunded} unused rental day${settlement.daysRefunded === 1 ? "" : "s"} refunded`);
+          if (settlement.lateFee) outcomes.push(`${money(settlement.lateFee)} late fee`);
+          outcomes.push(`deposit ${booking.depositAmount ? "released" : "not required"}`);
+          showToast(`Return complete: ${outcomes.join(" · ")} (simulated only).`);
         }
       }
       save(); render(); return;
@@ -754,7 +926,8 @@
       const booking = bookingById(id);
       if (!booking) return;
       booking.returnCodes = booking.returnCodes || { borrower: randomCode(), owner: randomCode() };
-      booking.status = "returning"; save(); render();
+      booking.status = "returning"; save();
+      navigate("booking", { bookingId: booking.id });
     } else if (action === "verify-auto") {
       currentUser().verification = "verified"; currentUser().verificationMethod = "automatic"; save(); render(); showToast("Demo verification complete.");
     } else if (action === "verify-manual") {
@@ -777,7 +950,11 @@
       dispute.depositStatus = button.dataset.outcome === "release" ? (dispute.depositAmount ? "Released (simulated)" : "No deposit") : "Withheld after review (simulated)";
       if (booking) { booking.status = "done"; booking.settledAt = new Date().toISOString(); setDepositStatus(booking, dispute.depositStatus); }
       const transaction = state.transactions.find((item) => item.bookingId === dispute.bookingId);
-      if (transaction) { transaction.depositStatus = dispute.depositStatus; transaction.paymentStatus = "Simulated charge settled"; }
+      if (transaction) {
+        transaction.depositStatus = dispute.depositStatus;
+        transaction.depositRefund = button.dataset.outcome === "release" ? dispute.depositAmount : 0;
+        transaction.paymentStatus = "Simulated dispute resolution (no actual transfer)";
+      }
       save(); render(); showToast("Dispute resolved in the demo. No payment or refund occurred.");
     }
   });
@@ -801,7 +978,8 @@
     if (event.target.closest('form[data-form="request-booking"]')) updateRequestEstimate();
   });
   app.addEventListener("change", (event) => {
-    if (event.target.matches('[data-filter="category"]')) { ui.category = event.target.value; render(); }
+    if (event.target.matches('input[type="file"][name="evidence"]')) previewEvidence(event.target);
+    else if (event.target.matches('[data-filter="category"]')) { ui.category = event.target.value; render(); }
     else if (event.target.matches('[data-filter="sort"]')) { ui.sort = event.target.value; render(); }
     else if (event.target.matches("[data-listing-mode]")) {
       const price = app.querySelector("[data-rental-price]");
@@ -821,6 +999,33 @@
         const submit = form.querySelector('button[type="submit"], button:not([type])');
         if (submit && !submit.textContent.includes("confirmed")) submit.disabled = !allChecked;
       }
+    }
+  });
+
+  window.addEventListener("storage", (event) => {
+    if (event.key !== STORE_KEY) return;
+    if (!event.newValue) {
+      showToast("Shared demo data was removed in another tab. Reload to start a fresh demo.");
+      return;
+    }
+    try {
+      const latest = JSON.parse(event.newValue);
+      if (!latest || !Array.isArray(latest.users) || !Array.isArray(latest.listings) || !Array.isArray(latest.requests) || !Array.isArray(latest.bookings) || !Array.isArray(latest.transactions) || !Array.isArray(latest.disputes)) {
+        throw new Error("The updated demo data is incomplete.");
+      }
+      const tabUserId = state.currentUserId;
+      Object.assign(state, latest);
+      state.currentUserId = state.users.some((user) => user.id === tabUserId) ? tabUserId : null;
+      const demoAccountInfo = document.getElementById("demo-account-info");
+      if (demoAccountInfo) demoAccountInfo.innerHTML = `<b>Demo accounts</b><br>${demoAccountDetails()}`;
+      if (!state.currentUserId) {
+        ui.route = "auth";
+        sessionStorage.removeItem(SESSION_KEY);
+      }
+      if (ui.route !== "add-listing" && ui.route !== "auth" && ui.route !== "forgot") render();
+      showToast("Listings and requests updated from another tab.");
+    } catch (error) {
+      showToast(`Could not load updates from another tab: ${error.message}`);
     }
   });
 

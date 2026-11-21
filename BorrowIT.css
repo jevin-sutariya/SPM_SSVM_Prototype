@@ -58,6 +58,7 @@ h3 { font-size: 17px; margin-bottom: 8px; }
 .badge.amber, .status.pending { background: #FBEBD2; color: var(--amber-ink); }
 .status.declined, .status.disputed { background: var(--warn-bg); color: var(--warn); }
 .status.paused { background: #eee; color: #555; }
+.status.done { background: var(--good); color: var(--teal); }
 .meta-row { display: flex; flex-wrap: wrap; gap: 8px 14px; color: var(--muted); font-size: 12px; margin: 9px 0; }
 .actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
 .btn { display: inline-flex; align-items: center; justify-content: center; border: 0; border-radius: 10px; padding: 10px 14px; font-weight: 750; font-size: 13px; text-decoration: none; }
@@ -83,6 +84,7 @@ h3 { font-size: 17px; margin-bottom: 8px; }
 .checkline { display: flex; align-items: flex-start; gap: 9px; padding: 8px 0; font-size: 13px; }
 .checkline input { margin-top: 3px; accent-color: var(--teal); }
 .evidence { width: 72px; height: 72px; object-fit: cover; border-radius: 9px; border: 1px solid var(--line); margin: 4px; }
+.evidence-preview { display: flex; flex-wrap: wrap; gap: 5px; margin-top: 6px; }
 .countdown { font-weight: 800; color: var(--teal); }
 .receipt { border: 1px dashed #9ab9af; background: #fcfdfa; padding: 16px; border-radius: 12px; }
 .toast { position: fixed; z-index: 20; left: 50%; bottom: 20px; transform: translate(-50%, 20px); opacity: 0; pointer-events: none; transition: .2s; background: var(--teal-dark); color: white; border-radius: 999px; padding: 11px 18px; max-width: calc(100vw - 30px); text-align: center; font-size: 13px; }
