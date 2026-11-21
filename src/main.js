@@ -46,7 +46,15 @@ import {
   resetVerificationDemo
 } from "./services/verificationService.js";
 import { collectImages, readImage } from "./utils/validation.js";
-import { CHECKLIST_LABELS, SESSION_KEY, STORE_KEY } from "./utils/constants.js";
+import { getOfflineQueue, queueOfflineChecklist, syncOfflineQueue } from "./services/offlineSyncService.js";
+import { applyPickupPayment } from "./services/transactionService.js";
+import {
+  CHECKLIST_LABELS,
+  DEPOSIT_VALUE_THRESHOLD,
+  DEFAULT_DEPOSIT_RATIO,
+  SESSION_KEY,
+  STORE_KEY
+} from "./utils/constants.js";
 import { dayCount } from "./utils/dateUtils.js";
 import { escapeHtml, money } from "./utils/html.js";
 import { ItemCard } from "./components/ItemCard.js";
@@ -60,6 +68,11 @@ const ui = {
   showDeleted: false
 };
 let state;
+const PROTOTYPE_OFFLINE_KEY = "borrowit-v11:prototype-offline";
+
+function isPrototypeOffline() {
+  return sessionStorage.getItem(PROTOTYPE_OFFLINE_KEY) === "true";
+}
 
 function routeFromHash() {
   const parts = decodeURIComponent(location.hash.replace(/^#\/?/, "")).split("/").filter(Boolean);
@@ -104,7 +117,7 @@ function renderPage(route) {
     case "return": return Return({ state, bookingId: route.id });
     case "transactions": return TransactionHistory({ state });
     case "receipt": return Receipt({ state, transactionId: route.id });
-    case "profile": return Profile({ user });
+    case "profile": return Profile({ user, prototypeOffline: isPrototypeOffline() });
     case "disputes": return Disputes({ state });
     case "dispute-form": return DisputeForm({ state, bookingId: route.id });
     case "support": return Support({ state });
@@ -119,6 +132,7 @@ function render() {
   app.innerHTML = `${Navbar({ state, route: route.name })}
     <main class="main" id="main-content">${content}</main>
     <footer class="footer-note">BorrowIT is a campus prototype. Identity, payment, and deposit workflows are simulations only.</footer>`;
+  updateConnectivityStatus();
   document.title = `${route.name === "detail" ? "Item details" : route.name.replaceAll("-", " ")} · BorrowIT`;
   updateCountdown();
   updateRequestEstimate();
@@ -258,7 +272,16 @@ async function submitForm(form) {
       if (!booking || ![booking.borrowerId, booking.ownerId].includes(state.currentUserId)) {
         throw new Error("Booking not found or you do not have access.");
       }
-      confirmExchange(booking, form.dataset.phase, state.currentUserId, value("code"));
+      const exchangeResult = confirmExchange(booking, form.dataset.phase, state.currentUserId, value("code"));
+      if (!navigator.onLine || isPrototypeOffline()) {
+        queueOfflineChecklist({
+          bookingId: booking.id,
+          phase: form.dataset.phase,
+          role: exchangeResult.role,
+          type: "code-exchange",
+          evidenceCount: 0
+        });
+      }
       saveState(state);
       render();
       showToast("Code confirmed. The other party must also verify their code.");
@@ -278,8 +301,20 @@ async function submitForm(form) {
       const evidence = await collectImages(form.elements.evidence);
       const result = completeChecklist(booking, phase, state.currentUserId, checks, evidence, {
         condition: value("condition"),
+        pickupNotes: value("pickupNotes"),
         returnNotes: value("returnNotes")
       });
+      if (!navigator.onLine || isPrototypeOffline()) {
+        queueOfflineChecklist({
+          bookingId: booking.id,
+          phase,
+          role: result.role,
+          checks,
+          pickupNotes: phase === "pickup" ? value("pickupNotes") : "",
+          returnNotes: phase === "return" ? value("returnNotes") : "",
+          evidenceCount: evidence.length
+        });
+      }
       if (result.damageReported) {
         const category = booking.condition === "missing-accessories" ? "Missing accessories" : "Item damaged";
         openDispute(state, booking, category, value("returnNotes") || "Owner reported a condition issue at return.", evidence);
@@ -309,6 +344,10 @@ async function submitForm(form) {
         return;
       }
       saveState(state);
+      if (phase === "pickup" && result.bothConfirmed) {
+        applyPickupPayment(state, booking);
+        saveState(state);
+      }
       render();
       showToast(phase === "pickup" && result.bothConfirmed ? "Pickup confirmed. Rental is now active." : "Checklist confirmed. Waiting for the other party.");
       return;
@@ -357,7 +396,11 @@ function updateCountdown() {
   document.querySelectorAll("[data-countdown]").forEach((target) => {
     const remaining = Date.parse(target.dataset.countdown) - Date.now();
     if (remaining <= 0) {
-      target.textContent = "return deadline passed";
+      const overdue = Math.abs(remaining);
+      const days = Math.floor(overdue / 86400000);
+      const hours = Math.floor((overdue % 86400000) / 3600000);
+      const minutes = Math.floor((overdue % 3600000) / 60000);
+      target.textContent = `Overdue by ${days}d ${hours}h ${minutes}m`;
       return;
     }
     const days = Math.floor(remaining / 86400000);
@@ -482,6 +525,15 @@ function handleClick(event) {
   } else if (action === "verify-reset") {
     resetVerificationDemo(state.users.find((user) => user.id === state.currentUserId));
     saveAndRender("Verification demo reset.");
+  } else if (action === "toggle-prototype-offline") {
+    const nextOffline = !isPrototypeOffline();
+    if (nextOffline) sessionStorage.setItem(PROTOTYPE_OFFLINE_KEY, "true");
+    else sessionStorage.removeItem(PROTOTYPE_OFFLINE_KEY);
+    if (!nextOffline) {
+      const result = syncOfflineQueue(false);
+      if (result.synced) showToast(`${result.synced} offline checklist change${result.synced === 1 ? "" : "s"} synchronized.`);
+    }
+    saveAndRender(nextOffline ? "Prototype offline mode enabled." : "Prototype is back online.");
   } else if (action === "dispute-review") {
     try {
       const dispute = state.disputes.find((item) => item.id === id);
@@ -519,6 +571,17 @@ async function previewImages(input) {
 
 function handleChange(event) {
   const target = event.target;
+  if (target.matches("#listing-value")) {
+    const itemValue = Number(target.value || 0);
+    const deposit = app.querySelector("#listing-deposit");
+    if (deposit && deposit.dataset.autoDeposit === "true") {
+      deposit.value = itemValue > DEPOSIT_VALUE_THRESHOLD
+        ? (Math.round(itemValue * DEFAULT_DEPOSIT_RATIO * 100) / 100).toFixed(2)
+        : "0";
+    }
+  } else if (target.matches("#listing-deposit")) {
+    target.dataset.autoDeposit = "false";
+  } else
   if (target.matches('[type="file"]')) {
     previewImages(target);
     const form = target.closest("form");
@@ -565,12 +628,43 @@ function handleChange(event) {
 
 function handleInput(event) {
   const target = event.target;
-  if (target.matches("[data-search]")) {
+  if (target.matches("#listing-value")) {
+    const itemValue = Number(target.value || 0);
+    const deposit = app.querySelector("#listing-deposit");
+    if (deposit && deposit.dataset.autoDeposit === "true") {
+      deposit.value = itemValue > DEPOSIT_VALUE_THRESHOLD
+        ? (Math.round(itemValue * DEFAULT_DEPOSIT_RATIO * 100) / 100).toFixed(2)
+        : "0";
+    }
+  } else if (target.matches("#listing-deposit")) {
+    target.dataset.autoDeposit = "false";
+  } else if (target.matches("[data-search]")) {
     ui.query = target.value;
     renderSearchResults(target);
   } else if (target.closest('form[data-form="request-booking"]')) {
     updateRequestEstimate();
   }
+}
+
+function updateConnectivityStatus() {
+  const pending = getOfflineQueue().filter((entry) => !entry.synced).length;
+  const offline = !navigator.onLine || isPrototypeOffline();
+  let indicator = document.getElementById("offline-status");
+  if (!offline) {
+    if (pending) syncOfflineQueue(false);
+    indicator?.remove();
+    return;
+  }
+  if (!indicator) {
+    indicator = document.createElement("div");
+    indicator.id = "offline-status";
+    indicator.className = "offline-status";
+    app.prepend(indicator);
+  }
+  indicator.className = "offline-status offline";
+  indicator.textContent = pending
+    ? `Offline · ${pending} checklist change${pending === 1 ? "" : "s"} queued`
+    : "Offline · checklist changes will be queued";
 }
 
 async function initialize() {
@@ -588,6 +682,19 @@ async function initialize() {
     });
     app.addEventListener("change", handleChange);
     app.addEventListener("input", handleInput);
+    window.addEventListener("offline", () => {
+      updateConnectivityStatus();
+      showToast("You are offline. Checklist changes will be saved locally.");
+    });
+    window.addEventListener("online", () => {
+      updateConnectivityStatus();
+      showToast("Back online. Offline checklist changes synchronized.");
+    });
+    if ("serviceWorker" in navigator) {
+      navigator.serviceWorker.register("./service-worker.js").catch((error) => {
+        console.error("BorrowIT service worker registration failed:", error);
+      });
+    }
     window.addEventListener("hashchange", render);
     window.addEventListener("storage", (event) => {
       if (event.key !== STORE_KEY) return;
@@ -608,7 +715,8 @@ async function initialize() {
       }
     });
     render();
-    window.setInterval(updateCountdown, 60000);
+    updateConnectivityStatus();
+    window.setInterval(updateCountdown, 1000);
   } catch (error) {
     app.innerHTML = `<main class="main"><div class="notice warn"><b>BorrowIT could not start.</b><br>${escapeHtml(error.message)}<br>Try running a local HTTP server and reload.</div></main>`;
     console.error("BorrowIT initialization failed:", error);

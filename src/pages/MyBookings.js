@@ -36,12 +36,22 @@ export function MyBookings({ state }) {
       const availability = getListingAvailability(state, listing);
       const isOwner = booking.ownerId === state.currentUserId;
       const other = state.users.find((user) => user.id === (isOwner ? booking.borrowerId : booking.ownerId));
+      const pickupTime = booking.pickupAt
+        ? new Date(booking.pickupAt).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" })
+        : `${booking.pickupDate} · Pickup time pending`;
+      const due = booking.returnDeadline || `${booking.returnDate}T23:59:59`;
+      const dueTime = new Date(due).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" });
       const actionLabel = booking.status === "active" ? "Open active booking"
         : booking.status === "returning" ? "Continue return"
           : booking.status === "approved" ? "Continue pickup" : "View booking";
       return `<article class="card"><div class="item-title-row"><h2>${escapeHtml(listing.name)}</h2>${StatusBadge(booking.status)}</div>
         <p class="small muted">${isOwner ? "Borrower" : "Owner"}: ${escapeHtml(other?.name || "Campus member")} · ${escapeHtml(booking.pickupDate)} → ${escapeHtml(booking.returnDate)}</p>
         <p class="small">Item status: ${booking.status === "approved" ? "Reserved" : ["active", "returning", "disputed"].includes(booking.status) ? "On loan / return workflow" : booking.status === "done" ? "Returned" : escapeHtml(booking.status)}</p>
+        ${["active", "returning"].includes(booking.status) ? `<div class="booking-time-summary">
+          <div><span>Pickup</span><strong>${escapeHtml(pickupTime)}</strong></div>
+          <div><span>Due</span><strong>${escapeHtml(dueTime)}</strong></div>
+          <div><span>Time remaining</span><strong class="countdown" data-countdown="${escapeHtml(due)}">Calculating…</strong></div>
+        </div>` : ""}
         ${availability ? `<p class="small">Next available: ${displayDate(availability.availableDate)}</p>` : ""}
         <p class="small">Rental ${money(booking.rentalFee)} · deposit ${money(booking.depositAmount)} (${escapeHtml(booking.depositStatus)})</p>
         <div class="actions"><a class="btn teal" href="#/${routeForBooking(booking)}">${actionLabel}</a>

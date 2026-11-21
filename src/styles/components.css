@@ -45,6 +45,52 @@ h3 { font-size: 17px; margin-bottom: 8px; }
 .summary-row:last-child { border-bottom: 0; }
 .summary-row.total { font-weight: 800; background: #fafaf7; }
 .summary-row .held { color: var(--amber-ink); font-weight: 750; }
+.listing-meta-list {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 8px;
+  margin: 12px 0;
+}
+.listing-meta-list div {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+  padding: 9px 10px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: #fafaf7;
+  color: var(--muted);
+  font-size: 11px;
+}
+.listing-meta-list strong {
+  color: var(--ink);
+  font-size: 12px;
+  line-height: 1.35;
+}
+.booking-time-summary {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+  margin: 12px 0;
+}
+.booking-time-summary div {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+  padding: 9px 10px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: #fafaf7;
+  color: var(--muted);
+  font-size: 11px;
+}
+.booking-time-summary strong {
+  color: var(--ink);
+  font-size: 12px;
+  line-height: 1.35;
+}
 .request-meta {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
@@ -140,6 +186,28 @@ h3 { font-size: 17px; margin-bottom: 8px; }
   border: 1px solid var(--line);
   border-radius: 13px;
   background: #fff;
+}
+.offline-status {
+  position: sticky;
+  z-index: 9;
+  top: 0;
+  min-height: 0;
+  padding: 0;
+  overflow: hidden;
+  text-align: center;
+  font-size: 12px;
+  font-weight: 750;
+  transition: .2s;
+}
+.offline-status.offline {
+  padding: 8px 12px;
+  background: #713712;
+  color: white;
+}
+.offline-status.online {
+  padding: 8px 12px;
+  background: var(--good);
+  color: var(--teal-dark);
 }
 @media (max-width: 680px) {
   .toast { bottom: 78px; border-radius: 12px; }

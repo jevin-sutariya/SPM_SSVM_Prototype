@@ -23,12 +23,18 @@ export function createTransaction(state, booking, listing) {
     depositAmount: booking.depositAmount,
     paymentStatus: "Simulated charge recorded",
     depositStatus: booking.depositAmount ? "Held (simulated)" : "No deposit",
+    rentalChargeStatus: "Pending pickup confirmation",
+    depositHoldStatus: booking.depositAmount ? "Hold pending pickup confirmation" : "No deposit",
     finalRentalFee: booking.rentalFee,
     finalServiceFee: booking.serviceFee,
     rentalRefund: 0,
     serviceFeeRefund: 0,
     lateFee: 0,
     depositRefund: 0,
+    depositReleaseStatus: "Pending return confirmation",
+    ownerPayoutAmount: 0,
+    ownerPayoutStatus: "Pending return confirmation",
+    platformCommission: 0,
     createdAt: new Date().toISOString()
   };
   state.transactions.unshift(transaction);
@@ -80,6 +86,10 @@ export function settleCleanReturn(state, booking, returnedAt = new Date()) {
       lateFee: settlement.lateFee,
       lateDays: settlement.lateDays,
       depositRefund: booking.depositAmount,
+      depositReleaseStatus: booking.depositAmount ? "Released (simulated)" : "No deposit",
+      ownerPayoutAmount: Math.max(0, Math.round((settlement.finalRentalFee - settlement.finalServiceFee) * 100) / 100),
+      ownerPayoutStatus: "Paid to owner's bank (simulated)",
+      platformCommission: settlement.finalServiceFee,
       returnedAt: settlement.returnedAt
     });
     const outcomes = [];

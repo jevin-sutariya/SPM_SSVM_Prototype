@@ -2,6 +2,7 @@ import { getListingAvailability } from "../services/listingService.js";
 import { displayDate, futureDate } from "../utils/dateUtils.js";
 import { escapeHtml, isVerified, modeLabel, money } from "../utils/html.js";
 import { StatusBadge } from "../components/StatusBadge.js";
+import { DEPOSIT_VALUE_THRESHOLD } from "../utils/constants.js";
 
 export function ItemDetails({ state, listingId }) {
   const listing = state.listings.find((item) => item.id === listingId);
@@ -23,6 +24,9 @@ export function ItemDetails({ state, listingId }) {
         <div class="summary-row"><span>Daily rental charge</span><strong>${canRent ? `${money(listing.price)} / day` : "Free"}</strong></div>
         <div class="summary-row"><span>Refundable deposit</span><strong class="held">${listing.deposit ? `${money(listing.deposit)} (held on approval)` : "None"}</strong></div>
       </div>
+      ${listing.value > DEPOSIT_VALUE_THRESHOLD && listing.deposit <= 0
+        ? `<div class="notice warn">This item is above the $${DEPOSIT_VALUE_THRESHOLD} value threshold and needs a refundable deposit before it can be published.</div>`
+        : ""}
       ${unavailable
         ? '<div class="notice warn">This item is paused by its owner and cannot be requested right now.</div>'
         : availability

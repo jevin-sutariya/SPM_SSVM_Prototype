@@ -57,6 +57,18 @@ export function resolveDispute(state, disputeId, outcome) {
   const transaction = state.transactions.find((item) => item.bookingId === dispute.bookingId);
   if (transaction) {
     transaction.depositRefund = outcome === "release" ? dispute.depositAmount : 0;
+    transaction.depositReleaseStatus = dispute.depositStatus;
+    if (outcome === "release") {
+      const rentalFee = transaction.finalRentalFee ?? transaction.rentalFee;
+      const commission = transaction.finalServiceFee ?? transaction.serviceFee;
+      transaction.ownerPayoutAmount = Math.max(0, Math.round((rentalFee - commission) * 100) / 100);
+      transaction.ownerPayoutStatus = "Paid to owner's bank after dispute resolution (simulated)";
+      transaction.platformCommission = commission;
+    } else {
+      transaction.ownerPayoutAmount = 0;
+      transaction.ownerPayoutStatus = "Held pending dispute resolution (simulated)";
+      transaction.platformCommission = transaction.finalServiceFee ?? transaction.serviceFee;
+    }
     transaction.paymentStatus = "Simulated dispute resolution (no actual transfer)";
   }
   return dispute;

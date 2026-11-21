@@ -186,7 +186,9 @@ export function completeChecklist(booking, phase, userId, checks, evidence = [],
   booking[`${phase}Checks`][role] = checks;
   booking[`${phase}Evidence`] = [...new Set([...(booking[`${phase}Evidence`] || []), ...evidence])];
   booking[`${phase}Confirmed`][role] = true;
-  if (phase === "return") {
+  if (phase === "pickup") {
+    booking.pickupNotes = options.pickupNotes || booking.pickupNotes || "";
+  } else if (phase === "return") {
     booking.returnNotes = options.returnNotes || "";
     if (role === "owner" && ["damage", "missing-accessories"].includes(options.condition)) {
       booking.condition = options.condition;
@@ -198,6 +200,14 @@ export function completeChecklist(booking, phase, userId, checks, evidence = [],
     booking.status = "active";
     booking.pickupAt = new Date().toISOString();
     booking.returnDeadline = `${booking.returnDate}T23:59:59`;
+    booking.pickupPayment = {
+      rentalChargeStatus: "Charged (simulated)",
+      depositHoldStatus: booking.depositAmount ? "Deposit held (simulated)" : "No deposit",
+      rentalAmount: booking.rentalFee,
+      serviceFeeAmount: booking.serviceFee,
+      depositAmount: booking.depositAmount,
+      confirmedAt: new Date().toISOString()
+    };
   }
   return { role, bothConfirmed, damageReported: phase === "return" && booking.condition !== "acceptable" };
 }

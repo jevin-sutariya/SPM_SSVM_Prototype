@@ -17,3 +17,5 @@ export const CHECKLIST_LABELS = [
 export const SERVICE_FEE_RATE = 0.1;
 export const DAY_MS = 24 * 60 * 60 * 1000;
 export const DEMO_PASSWORD = "BorrowIT1";
+export const DEPOSIT_VALUE_THRESHOLD = 5;
+export const DEFAULT_DEPOSIT_RATIO = 0.7;

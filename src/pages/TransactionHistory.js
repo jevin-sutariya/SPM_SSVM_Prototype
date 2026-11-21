@@ -15,8 +15,10 @@ export function TransactionHistory({ state }) {
         <p class="small">Transaction date: ${new Date(transaction.createdAt).toLocaleString()}</p>
         <div class="summary">
           <div class="summary-row"><span>Rental fee</span><strong>${money(rentalFee)}</strong></div>
+          ${transaction.rentalChargeStatus ? `<div class="summary-row"><span>Rental charge</span><strong>${escapeHtml(transaction.rentalChargeStatus)}</strong></div>` : ""}
           <div class="summary-row"><span>Service fee</span><strong>${money(serviceFee)}</strong></div>
           <div class="summary-row"><span>Owner payout (simulated)</span><strong>${money(Math.max(0, rentalFee - serviceFee))}</strong></div>
+          <div class="summary-row"><span>Owner payout status</span><strong>${escapeHtml(transaction.ownerPayoutStatus || "Pending return confirmation")}</strong></div>
           <div class="summary-row"><span>Late fee (simulated)</span><strong>${money(transaction.lateFee)}</strong></div>
           <div class="summary-row"><span>Refundable deposit</span><strong>${money(transaction.depositAmount)} · ${escapeHtml(transaction.depositStatus)}</strong></div>
         </div>

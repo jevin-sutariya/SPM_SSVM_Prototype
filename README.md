@@ -41,4 +41,8 @@ Registered and migrated passwords are saved only as PBKDF2 hashes with salts. Af
 - Authentication, identity checks, payment, deposits, disputes, and receipts are simulations. The prototype is not a production authentication or payment system.
 - LocalStorage is not a secure data store. Do not enter real credentials, payment information, or identity documents.
 - Checklist images are resized and stored in LocalStorage; browser storage limits apply.
+- Checklist confirmations are queued in browser LocalStorage while offline and marked synchronized when connectivity returns. The service worker caches the app shell for offline reopening after an initial online visit.
+- Use the "Simulate offline mode" button in Profile to test offline checklist behavior without disabling the browser network. Use "Go back online (prototype)" to synchronize queued changes. The online state does not show a persistent status banner.
+- After both pickup checklists are confirmed, the prototype marks the rental as charged and places a simulated deposit hold. No real card charge or hold occurs.
 - Late return fee is simulated at 1.5 times the daily rental price per started 24-hour period after the stated return deadline. Early return settlement charges at least one 24-hour rental day and refunds unused full rental days after both checklists are confirmed.
+- Listing deposits are allowed in both Free Lending and For Rent modes. Items declared above $5 require a positive refundable deposit. New listings default to 70% of declared item value above that threshold.

@@ -9,16 +9,22 @@ export function ActiveRental({ state, bookingId }) {
   const listing = getListingForBooking(state, booking);
   const role = getRole(booking, state.currentUserId);
   const due = booking.returnDeadline || `${booking.returnDate}T23:59:59`;
+  const pickupTime = booking.pickupAt
+    ? new Date(booking.pickupAt).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" })
+    : `${booking.pickupDate} · Pickup time pending`;
+  const dueTime = new Date(due).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" });
   const dailyRate = booking.days ? booking.rentalFee / booking.days : 0;
   const lateFeePerDay = dailyRate * 1.5;
   return `<a class="btn ghost" href="#/bookings">← My bookings</a>
     <section class="card narrow-card">
       <div class="item-title-row"><h1>Active booking</h1>${StatusBadge(booking.status)}</div>
       <h2>${escapeHtml(listing.name)}</h2>
-      <p><b>Pickup:</b> ${escapeHtml(booking.pickupAt ? new Date(booking.pickupAt).toLocaleString() : booking.pickupDate)}<br>
-        <b>Return deadline:</b> ${escapeHtml(booking.returnDate)} · 11:59 PM<br>
-        <b>Pickup location:</b> ${escapeHtml(listing.pickup)}</p>
-      <div class="notice good">Time remaining: <strong class="countdown" data-countdown="${escapeHtml(due)}">Calculating…</strong></div>
+      <div class="summary">
+        <div class="summary-row"><span>Pickup date and time</span><strong>${escapeHtml(pickupTime)}</strong></div>
+        <div class="summary-row"><span>Due date and time</span><strong>${escapeHtml(dueTime)}</strong></div>
+        <div class="summary-row"><span>Pickup location</span><strong>${escapeHtml(listing.pickup)}</strong></div>
+        <div class="summary-row total"><span>Time remaining</span><strong class="countdown" data-countdown="${escapeHtml(due)}">Calculating…</strong></div>
+      </div>
       <div class="summary">
         <div class="summary-row"><span>Booked rental fee</span><strong>${money(booking.rentalFee)}</strong></div>
         <div class="summary-row"><span>Deposit</span><strong class="held">${money(booking.depositAmount)} · ${escapeHtml(booking.depositStatus)}</strong></div>

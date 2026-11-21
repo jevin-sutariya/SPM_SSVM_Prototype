@@ -1,6 +1,7 @@
 import { createDemoData } from "../data/demoData.js";
 import { SESSION_KEY, STORE_KEY } from "../utils/constants.js";
 import { hashPassword } from "./authService.js";
+import { DEPOSIT_VALUE_THRESHOLD, DEFAULT_DEPOSIT_RATIO } from "../utils/constants.js";
 
 function isValidState(state) {
   return state && ["users", "listings", "requests", "bookings", "transactions", "disputes"]
@@ -41,10 +42,15 @@ export async function loadState() {
   const manush = state.users.find((user) => user.email?.toLowerCase() === "manush@borrowit.demo");
   let migratedAssignments = false;
   let migratedModes = false;
+  let migratedDeposits = false;
   state.listings.forEach((listing) => {
     if (listing.mode === "both") {
       listing.mode = "rent";
       migratedModes = true;
+    }
+    if (Number(listing.value || 0) > DEPOSIT_VALUE_THRESHOLD && Number(listing.deposit || 0) <= 0) {
+      listing.deposit = Math.round(Number(listing.value) * DEFAULT_DEPOSIT_RATIO * 100) / 100;
+      migratedDeposits = true;
     }
   });
   if (manush) {
@@ -77,7 +83,7 @@ export async function loadState() {
       migratedCredentials = true;
     }
   }
-  if (migratedCredentials || migratedAssignments || migratedModes || !stored || state.currentUserId !== legacyUserId) saveState(state);
+  if (migratedCredentials || migratedAssignments || migratedModes || migratedDeposits || !stored || state.currentUserId !== legacyUserId) saveState(state);
 
   return { state, warning };
 }

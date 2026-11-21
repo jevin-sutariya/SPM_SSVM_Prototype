@@ -32,7 +32,10 @@ export function MyListings({ state, ui }) {
       return `<article class="card">
         <div class="item-title-row"><h2>${escapeHtml(listing.name)}</h2>${StatusBadge(listing.status, listing.status[0].toUpperCase() + listing.status.slice(1))}</div>
         ${availability ? `<p class="small">${availability.status} ${displayDate(availability.pickupDate)}–${displayDate(availability.availableDate)} · Next available ${displayDate(availability.availableDate)}</p>` : '<p class="small muted">No active bookings · Available now</p>'}
-        <div class="meta-row"><span>${modeLabel(listing.mode)}</span><span>${listing.mode === "borrow" ? "Free" : `${money(listing.price)}/day`}</span><span>Deposit ${money(listing.deposit)}</span></div>
+        <div class="listing-meta-list">
+          <div><span>Mode / rental price</span><strong>${modeLabel(listing.mode)} · ${listing.mode === "borrow" ? "Free" : `${money(listing.price)} / day`}</strong></div>
+          <div><span>Refundable deposit</span><strong>${money(listing.deposit)}</strong></div>
+        </div>
         <p class="small muted">${escapeHtml(listing.availability)} · ${escapeHtml(listing.pickup)}</p>
         ${listing.status !== "deleted" ? `<div class="actions">
           <a class="btn ghost" href="#/listing/edit/${encodeURIComponent(listing.id)}">Edit</a>

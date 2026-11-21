@@ -1,4 +1,5 @@
 import { CATEGORIES } from "../utils/constants.js";
+import { DEPOSIT_VALUE_THRESHOLD, DEFAULT_DEPOSIT_RATIO } from "../utils/constants.js";
 import { escapeHtml } from "../utils/html.js";
 
 export function CreateListing({ state, listingId }) {
@@ -8,6 +9,12 @@ export function CreateListing({ state, listingId }) {
   }
   const value = (key, fallback = "") => escapeHtml(listing ? listing[key] : fallback);
   const borrowOnly = !listing || listing.mode === "borrow";
+  const initialItemValue = listing ? Number(listing.value || 0) : 50;
+  const initialDeposit = listing
+    ? Number(listing.deposit || 0)
+    : initialItemValue > DEPOSIT_VALUE_THRESHOLD
+      ? Math.round(initialItemValue * DEFAULT_DEPOSIT_RATIO * 100) / 100
+      : 0;
   return `<a class="btn ghost" href="#/listings">← My listings</a>
     <section class="card narrow-card">
       <h1>${listing ? "Edit listing" : "Create a listing"}</h1>
@@ -22,7 +29,7 @@ export function CreateListing({ state, listingId }) {
           <div class="field"><label for="listing-category">Category</label><select id="listing-category" name="category" required>
             ${CATEGORIES.map((category) => `<option value="${escapeHtml(category)}" ${listing?.category === category ? "selected" : ""}>${escapeHtml(category)}</option>`).join("")}
           </select></div>
-          <div class="field"><label for="listing-value">Declared item value ($)</label><input id="listing-value" type="number" name="value" min="0" step="1" required value="${value("value", "50")}"></div>
+          <div class="field"><label for="listing-value">Declared item value ($)</label><input id="listing-value" type="number" name="value" min="0" step="1" required value="${value("value", "50")}"><small>Items above $${DEPOSIT_VALUE_THRESHOLD} require a refundable deposit.</small></div>
         </div>
         <div class="two-col">
           <div class="field"><label for="listing-mode">Lending mode</label><select id="listing-mode" name="mode" data-listing-mode required>
@@ -34,7 +41,7 @@ export function CreateListing({ state, listingId }) {
           </div>
         </div>
         <div class="two-col">
-          <div class="field"><label for="listing-deposit">Refundable deposit ($)</label><input id="listing-deposit" type="number" name="deposit" min="0" step="0.01" required value="${value("deposit", "0")}"><small>Can be required for borrowing and/or renting.</small></div>
+          <div class="field"><label for="listing-deposit">Refundable deposit ($)</label><input id="listing-deposit" type="number" name="deposit" min="0" step="0.01" required data-auto-deposit="true" value="${listing ? value("deposit", "0") : initialDeposit}"><small>Default is 70% of declared value for items above $${DEPOSIT_VALUE_THRESHOLD}. Both free lending and rental can require a deposit.</small></div>
           <div class="field"><label for="listing-availability">Availability</label><input id="listing-availability" name="availability" required maxlength="120" value="${value("availability", "By arrangement")}"></div>
         </div>
         <div class="field"><label for="listing-pickup">Pickup location</label><input id="listing-pickup" name="pickup" required maxlength="160" value="${value("pickup", "Concordia campus")}"></div>

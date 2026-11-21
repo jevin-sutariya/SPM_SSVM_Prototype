@@ -48,6 +48,7 @@ export function ConditionChecklist(booking, phase, role) {
       <option value="damage" ${booking.condition === "damage" ? "selected" : ""}>Report item damage</option>
       <option value="missing-accessories" ${booking.condition === "missing-accessories" ? "selected" : ""}>Report missing accessories</option>
     </select></div>` : ""}
+    ${phase === "pickup" ? `<div class="field"><label for="pickup-notes">Pickup notes (optional)</label><textarea id="pickup-notes" name="pickupNotes" maxlength="500" ${confirmed ? "disabled" : ""}>${escapeHtml(booking.pickupNotes || "")}</textarea></div>` : ""}
     ${phase === "return" ? `<div class="field"><label for="return-notes">Return notes (optional)</label><textarea id="return-notes" name="returnNotes" maxlength="500" ${confirmed ? "disabled" : ""}>${escapeHtml(booking.returnNotes || "")}</textarea></div>` : ""}
     <div class="error-text" data-error role="alert"></div>
     <div class="actions"><button class="btn teal" ${confirmed || !allChecked ? "disabled" : ""}>${confirmed ? "Checklist confirmed ✓" : "Save checklist and confirm"}</button></div>
