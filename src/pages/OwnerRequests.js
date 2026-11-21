@@ -14,7 +14,11 @@ export function OwnerRequests({ state }) {
       return `<article class="card">
         <div class="item-title-row"><h2>${escapeHtml(listing.name)}</h2>${StatusBadge(request.status)}</div>
         <p class="small">Borrower: ${escapeHtml(borrower?.name || "Campus member")} ${isVerified(borrower) ? '<span class="badge">✓ Verified</span>' : '<span class="badge amber">Unverified</span>'}</p>
-        <div class="meta-row"><span>${escapeHtml(request.pickupDate)} → ${escapeHtml(request.returnDate)}</span><span>${request.days} day${request.days === 1 ? "" : "s"}</span><span>${escapeHtml(request.mode)}</span></div>
+        <div class="request-meta">
+          <span><b>Dates</b><strong>${escapeHtml(request.pickupDate)} → ${escapeHtml(request.returnDate)}</strong></span>
+          <span><b>Duration</b><strong>${request.days} day${request.days === 1 ? "" : "s"}</strong></span>
+          <span><b>Mode</b><strong>${escapeHtml(request.mode)}</strong></span>
+        </div>
         <div class="summary">
           <div class="summary-row"><span>Rental charge</span><strong>${money(request.rentalFee)}</strong></div>
           <div class="summary-row"><span>Service fee</span><strong>${money(request.serviceFee)}</strong></div>

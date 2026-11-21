@@ -105,4 +105,5 @@ button { cursor: pointer; }
   .hero > p:not(.eyebrow) { font-size: 15px; }
   .footer-note { padding-bottom: 100px; }
   .topbar-logout { padding: 9px 10px; }
+  .request-meta { grid-template-columns: 1fr; }
 }
