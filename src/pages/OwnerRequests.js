@@ -1,0 +1,29 @@
+import { escapeHtml, isVerified, money } from "../utils/html.js";
+import { StatusBadge } from "../components/StatusBadge.js";
+
+export function OwnerRequests({ state }) {
+  const ownListings = new Set(state.listings.filter((listing) => listing.ownerId === state.currentUserId).map((listing) => listing.id));
+  const requests = state.requests
+    .filter((request) => ownListings.has(request.listingId))
+    .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+  if (!requests.length) return `<h1>Incoming Requests</h1><div class="empty">No borrowing or rental requests for your listings yet.</div>`;
+  return `<h1>Incoming Requests</h1><p class="muted">Review dates, borrower verification, rental costs and deposit before deciding.</p>
+    <div class="grid">${requests.map((request) => {
+      const listing = state.listings.find((item) => item.id === request.listingId) || request.listingSnapshot;
+      const borrower = state.users.find((user) => user.id === request.borrowerId);
+      return `<article class="card">
+        <div class="item-title-row"><h2>${escapeHtml(listing.name)}</h2>${StatusBadge(request.status)}</div>
+        <p class="small">Borrower: ${escapeHtml(borrower?.name || "Campus member")} ${isVerified(borrower) ? '<span class="badge">✓ Verified</span>' : '<span class="badge amber">Unverified</span>'}</p>
+        <div class="meta-row"><span>${escapeHtml(request.pickupDate)} → ${escapeHtml(request.returnDate)}</span><span>${request.days} day${request.days === 1 ? "" : "s"}</span><span>${escapeHtml(request.mode)}</span></div>
+        <div class="summary">
+          <div class="summary-row"><span>Rental charge</span><strong>${money(request.rentalFee)}</strong></div>
+          <div class="summary-row"><span>Service fee</span><strong>${money(request.serviceFee)}</strong></div>
+          <div class="summary-row"><span>Refundable deposit (held on approval)</span><strong class="held">${money(request.depositAmount)}</strong></div>
+        </div>
+        ${request.declineReason ? `<p class="small muted">${escapeHtml(request.declineReason)}</p>` : ""}
+        ${request.status === "pending"
+          ? `<div class="actions"><button class="btn teal" data-action="approve-request" data-id="${escapeHtml(request.id)}">Approve</button><button class="btn danger" data-action="decline-request" data-id="${escapeHtml(request.id)}">Decline</button></div>`
+          : request.bookingId ? `<a class="btn ghost" href="#/booking/${encodeURIComponent(request.bookingId)}">Open booking workflow</a>` : ""}
+      </article>`;
+    }).join("")}</div>`;
+}

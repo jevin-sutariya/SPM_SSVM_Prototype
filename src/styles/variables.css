@@ -1,0 +1,17 @@
+:root {
+  color-scheme: light;
+  --teal: #0E6E5C;
+  --teal-dark: #14302A;
+  --amber: #E8A13A;
+  --amber-ink: #4A3208;
+  --bg: #F5F4EF;
+  --card: #fff;
+  --ink: #16211E;
+  --muted: #6A7B74;
+  --line: #E6E4DC;
+  --tint: #EAF3F0;
+  --good: #E7F2EE;
+  --warn: #C2541B;
+  --warn-bg: #FBEEE4;
+  font-family: system-ui, -apple-system, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+}
