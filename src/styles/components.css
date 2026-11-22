@@ -5,6 +5,7 @@ h3 { font-size: 17px; margin-bottom: 8px; }
 .muted { color: var(--muted); }
 .small { font-size: 12px; line-height: 1.5; }
 .eyebrow { color: var(--teal); text-transform: uppercase; letter-spacing: .12em; font-weight: 800; font-size: 11px; }
+.meta-row { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; }
 .card { background: var(--card); border: 1px solid var(--line); border-radius: 15px; padding: 18px; box-shadow: 0 4px 14px rgba(20, 48, 42, .045); }
 .notice { padding: 12px 14px; border-radius: 12px; background: var(--tint); color: var(--teal-dark); font-size: 13px; line-height: 1.5; margin: 12px 0; }
 .notice.warn { background: var(--warn-bg); color: #713712; }
