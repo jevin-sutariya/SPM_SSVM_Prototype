@@ -25,11 +25,14 @@ export function TransactionHistory({ state }) {
           <div class="summary-row total"><span>Estimated total amount</span><strong>${money(rentalFee + serviceFee)}</strong></div>
           <div class="summary-row"><span>Payment method</span><strong>Not connected</strong></div>
           <div class="summary-row"><span>Refund status</span><strong>Not processed</strong></div>
+          ${(transaction.refundRecords || []).map((refund) => `<div class="summary-row"><span>Cancellation refund estimate</span><strong>${money(refund.totalAmount)} · ${escapeHtml(refund.status)}</strong></div>
+            <div class="summary-row"><span>Refund breakdown</span><strong>Rental ${money(refund.amounts.rentalFee)} · service ${money(refund.amounts.serviceFee)} · deposit ${money(refund.amounts.securityDeposit)}</strong></div>`).join("")}
           <div class="summary-row"><span>Estimated owner payout</span><strong>${money(Math.max(0, rentalFee - serviceFee))} · ${escapeHtml(payoutStatusLabel(transaction.ownerPayoutStatus))}</strong></div>
           <div class="summary-row"><span>Estimated late fee</span><strong>${money(transaction.lateFee)}</strong></div>
           <div class="summary-row"><span>Security deposit</span><strong>${money(transaction.depositAmount)} · ${escapeHtml(depositStatusLabel(transaction.depositStatus))}</strong></div>
+          <div class="summary-row"><span>Payment status</span><strong>${escapeHtml(paymentStatusLabel(transaction.paymentStatus))}</strong></div>
+          <div class="summary-row"><span>Deposit status</span><strong>${escapeHtml(depositStatusLabel(transaction.depositStatus))}</strong></div>
         </div>
-        <div class="meta-row"><span>Payment status: ${escapeHtml(paymentStatusLabel(transaction.paymentStatus))}</span><span>Deposit status: ${escapeHtml(depositStatusLabel(transaction.depositStatus))}</span></div>
         <a class="btn ghost" href="#/receipt/${encodeURIComponent(transaction.id)}">View transaction details</a>
       </article>`;
     }).join("")}</div>`;

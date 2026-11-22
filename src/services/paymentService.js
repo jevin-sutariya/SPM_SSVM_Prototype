@@ -41,6 +41,28 @@ export function createTransaction(state, booking, listing) {
   return transaction;
 }
 
+export function recordUnavailabilityRefund(transaction, booking, reason) {
+  const amounts = {
+    rentalFee: Number(booking.rentalFee || 0),
+    serviceFee: Number(booking.serviceFee || 0),
+    securityDeposit: Number(booking.depositAmount || 0)
+  };
+  const refund = {
+    id: makeId("refund"),
+    bookingId: booking.id,
+    reason,
+    amounts,
+    totalAmount: Math.round(Object.values(amounts).reduce((total, amount) => total + amount, 0) * 100) / 100,
+    status: "Not processed",
+    recordedAt: new Date().toISOString()
+  };
+  transaction.refundRecords ||= [];
+  transaction.refundRecords.push(refund);
+  transaction.refundStatus = "Not processed";
+  transaction.refundAmount = refund.totalAmount;
+  return refund;
+}
+
 export function calculateReturnSettlement(booking, returnedAt = new Date()) {
   const returnTime = returnedAt.getTime();
   const pickupTime = Date.parse(booking.pickupAt || `${booking.pickupDate}T00:00:00`);
@@ -70,6 +92,11 @@ export function calculateReturnSettlement(booking, returnedAt = new Date()) {
 }
 
 export function settleCleanReturn(state, booking, returnedAt = new Date()) {
+  if (booking.status !== "returning" ||
+      !booking.returnConfirmed?.owner ||
+      !booking.returnConfirmed?.borrower) {
+    throw new Error("Both participants must confirm the return before settlement.");
+  }
   const settlement = calculateReturnSettlement(booking, returnedAt);
   booking.settlement = settlement;
   booking.status = "done";

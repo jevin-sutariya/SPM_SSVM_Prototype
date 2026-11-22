@@ -31,6 +31,9 @@ export function Receipt({ state, transactionId }) {
         <div class="summary-row total"><span>Estimated total amount</span><strong>${money(rental + service + (transaction.lateFee || 0))}</strong></div>
         <div class="summary-row"><span>Payment method</span><strong>Not connected</strong></div>
         <div class="summary-row"><span>Refund status</span><strong>Not processed</strong></div>
+        ${(transaction.refundRecords || []).map((refund) => `<div class="summary-row"><span>Cancellation refund estimate</span><strong>${money(refund.totalAmount)} · ${escapeHtml(refund.status)}</strong></div>
+          <div class="summary-row"><span>Refund breakdown</span><strong>Rental ${money(refund.amounts.rentalFee)} · service ${money(refund.amounts.serviceFee)} · deposit ${money(refund.amounts.securityDeposit)}</strong></div>
+          <div class="summary-row"><span>Cancellation reason</span><strong>${escapeHtml(refund.reason)}</strong></div>`).join("")}
         <div class="summary-row"><span>Payment status</span><strong>${escapeHtml(paymentStatusLabel(transaction.paymentStatus))}</strong></div>
       </div>
       <p class="small muted">Receipt date: ${new Date(transaction.createdAt).toLocaleString()}</p>

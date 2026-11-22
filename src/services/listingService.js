@@ -6,11 +6,18 @@ export function getListing(state, id) {
   return state.listings.find((listing) => listing.id === id);
 }
 
+export function getUnresolvedDisputeForListing(state, listingId) {
+  return state.disputes.find((dispute) =>
+    dispute.status !== "Resolved" &&
+    state.bookings.some((booking) => booking.id === dispute.bookingId && booking.listingId === listingId)
+  ) || null;
+}
+
 export function getListingAvailability(state, listing) {
   const today = dateString();
   const bookings = state.bookings
     .filter((booking) => booking.listingId === listing.id &&
-      ["approved", "active", "returning", "disputed"].includes(booking.status) &&
+      ["approved", "unavailable", "active", "returning", "disputed"].includes(booking.status) &&
       booking.returnDate >= today)
     .sort((a, b) => a.pickupDate.localeCompare(b.pickupDate));
   if (!bookings.length) return null;
@@ -22,7 +29,8 @@ export function getListingAvailability(state, listing) {
     if (booking.returnDate > availableDate) availableDate = booking.returnDate;
   }
   return {
-    status: ["active", "returning"].includes(first.status) ? "On loan" : "Reserved",
+    status: first.status === "unavailable" ? "Unavailable"
+      : ["active", "returning"].includes(first.status) ? "On loan" : "Reserved",
     pickupDate: first.pickupDate,
     availableDate
   };
@@ -31,7 +39,8 @@ export function getListingAvailability(state, listing) {
 export function searchListings(state, userId, filters) {
   const query = filters.query.trim().toLowerCase();
   return state.listings.filter((listing) => {
-    if (listing.status !== "active" || listing.ownerId === userId) return false;
+    if (listing.status !== "active" || listing.ownerId === userId ||
+        getUnresolvedDisputeForListing(state, listing.id)) return false;
     const owner = state.users.find((user) => user.id === listing.ownerId);
     const content = [listing.name, listing.description, listing.keywords, listing.category, owner?.name].join(" ").toLowerCase();
     const modeMatch = filters.mode === "all" || listing.mode === filters.mode;
@@ -77,7 +86,37 @@ export function toggleListing(state, userId, listingId) {
   if (!listing || listing.ownerId !== userId || listing.status === "deleted") {
     throw new Error("You can only pause or activate your own listing.");
   }
-  listing.status = listing.status === "paused" ? "active" : "paused";
+  if (listing.status === "paused") {
+    if (getUnresolvedDisputeForListing(state, listing.id)) {
+      throw new Error("This item cannot be reactivated while a related dispute is under review.");
+    }
+    listing.status = "active";
+    const report = listing.unavailabilityReport;
+    if (report && !report.resolvedAt) {
+      report.resolvedAt = new Date().toISOString();
+      report.resolvedBy = userId;
+      state.bookings
+        .filter((booking) => booking.unavailabilityReport?.id === report.id)
+        .forEach((booking) => {
+          booking.unavailabilityReport.resolvedAt = report.resolvedAt;
+          if (booking.status === "unavailable") {
+            booking.status = "approved";
+            booking.borrowerNotice = {
+              type: "item-availability-resolved",
+              reason: report.reason,
+              createdAt: report.resolvedAt
+            };
+            const request = state.requests.find((item) => item.id === booking.requestId);
+            if (request && request.status === "unavailable") {
+              request.status = "approved";
+              request.unavailabilityResolvedAt = report.resolvedAt;
+            }
+          }
+        });
+    }
+  } else {
+    listing.status = "paused";
+  }
   return listing;
 }
 
@@ -91,7 +130,7 @@ export function deleteListing(state, userId, listingId) {
 export function findApprovedCollision(state, listingId, pickupDate, returnDate, excludeId) {
   return state.bookings.some((booking) =>
     booking.id !== excludeId && booking.listingId === listingId &&
-    ["approved", "active", "returning", "disputed"].includes(booking.status) &&
+    ["approved", "unavailable", "active", "returning", "disputed"].includes(booking.status) &&
     datesOverlap(pickupDate, returnDate, booking.pickupDate, booking.returnDate)
   );
 }

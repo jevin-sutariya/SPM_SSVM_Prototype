@@ -7,6 +7,7 @@ import {
   payoutStatusLabel
 } from "../utils/html.js";
 import { StatusBadge } from "../components/StatusBadge.js";
+import { dateString } from "../utils/dateUtils.js";
 
 export function BookingDetails({ state, bookingId }) {
   const booking = state.bookings.find((item) => item.id === bookingId);
@@ -17,6 +18,9 @@ export function BookingDetails({ state, bookingId }) {
   const borrower = state.users.find((user) => user.id === booking.borrowerId);
   const owner = state.users.find((user) => user.id === booking.ownerId);
   const dispute = state.disputes.find((item) => item.bookingId === booking.id);
+  const transaction = state.transactions.find((item) => item.bookingId === booking.id);
+  const cancellationRefund = transaction?.refundRecords?.find((item) => item.bookingId === booking.id);
+  const isOwner = booking.ownerId === state.currentUserId;
   const due = booking.returnDeadline || `${booking.returnDate}T23:59:59`;
   const pickupTime = booking.pickupAt
     ? new Date(booking.pickupAt).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" })
@@ -55,6 +59,24 @@ export function BookingDetails({ state, bookingId }) {
         return `<div class="notice">Return recorded. Estimated owner payout: ${money(settlementTransaction.ownerPayoutAmount || 0)} · ${escapeHtml(payoutStatusLabel(settlementTransaction.ownerPayoutStatus))}. Security deposit status: ${escapeHtml(depositStatusLabel(booking.depositStatus))}.</div>`;
       })()}
       ${dispute ? `<div class="notice warn">Dispute ${escapeHtml(dispute.status)} · deposit status: ${escapeHtml(depositStatusLabel(dispute.depositStatus))}. No funds are held while the case is reviewed.</div>` : ""}
+      ${booking.status === "unavailable" ? `<div class="notice warn"><b>Item unavailable — pickup is on hold.</b> ${escapeHtml(booking.unavailabilityReport?.reason || "The owner reported that this item is unavailable.")} The owner will resolve the issue or cancel the booking.</div>` : ""}
+      ${booking.borrowerNotice?.type === "item-availability-resolved" ? `<div class="notice good">The owner resolved the item issue. Pickup can continue as scheduled.</div>` : ""}
+      ${booking.status === "cancelled" ? `<div class="notice warn"><b>Booking cancelled by the owner.</b> ${escapeHtml(booking.cancellationReason || "The item is unavailable.")} ${cancellationRefund ? `A full refund estimate of ${money(cancellationRefund.totalAmount)} was recorded; refund status: ${escapeHtml(cancellationRefund.status)}.` : ""} No funds were charged or refunded.</div>` : ""}
+      ${isOwner && ["approved", "unavailable"].includes(booking.status) && booking.pickupDate >= dateString() ? `<section class="card availability-report">
+        <h2>Item availability</h2>
+        ${booking.status === "approved" ? `<p class="muted">If the item is damaged, unavailable, or under review, report the reason. Pausing prevents new bookings and holds pickup for upcoming approved bookings.</p>
+        <form data-form="item-unavailable" data-id="${escapeHtml(booking.id)}" novalidate>
+          <div class="field"><label for="unavailable-reason">Reason the item is unavailable</label><textarea id="unavailable-reason" name="reason" maxlength="500" required placeholder="Explain why this item cannot be handed over."></textarea></div>
+          <div class="error-text" data-error role="alert"></div>
+          <p class="small muted">Canceling records a full refund estimate for the rental fee, service fee, and deposit. Payment processing is not connected, so no refund can be processed in BorrowIT.</p>
+          <div class="actions"><button class="btn ghost" type="submit" name="decision" value="pause">Pause Item and Notify Borrower</button><button class="btn danger" type="submit" name="decision" value="cancel">Cancel Booking</button></div>
+        </form>` : `<p class="notice warn"><b>Reported reason:</b> ${escapeHtml(booking.unavailabilityReport?.reason || "Item unavailable")}<br>The item remains paused until the owner resolves the issue.</p>
+        <form data-form="item-unavailable" data-id="${escapeHtml(booking.id)}" novalidate>
+          <input type="hidden" name="reason" value="${escapeHtml(booking.unavailabilityReport?.reason || "")}">
+          <div class="error-text" data-error role="alert"></div>
+          <button class="btn danger" type="submit" name="decision" value="cancel">Cancel Booking</button>
+        </form>`}
+      </section>` : ""}
       <div class="actions">
         ${booking.status === "approved" ? `<a class="btn teal" href="#/pickup/${encodeURIComponent(booking.id)}">Continue pickup</a>` : ""}
         ${booking.status === "active" ? `<a class="btn teal" href="#/active/${encodeURIComponent(booking.id)}">Open active booking</a>` : ""}

@@ -28,6 +28,9 @@ export function MyBookings({ state }) {
         <p class="small muted">${escapeHtml(request.pickupDate)} → ${escapeHtml(request.returnDate)} · ${request.days} day${request.days === 1 ? "" : "s"}</p>
         <p class="small">Rental fee ${money(request.rentalFee)} · service fee ${money(request.serviceFee)} · security deposit ${money(request.depositAmount)} (not processed)</p>
         ${request.declineReason ? `<p class="small muted">${escapeHtml(request.declineReason)}</p>` : ""}
+        ${request.status === "unavailable" && request.unavailabilityReason ? `<div class="notice warn"><b>Item unavailable — pickup is on hold.</b> ${escapeHtml(request.unavailabilityReason)}</div>` : ""}
+        ${request.cancellationReason ? `<div class="notice warn"><b>Booking cancelled by the owner.</b> ${escapeHtml(request.cancellationReason)} Check the booking for its refund status.</div>` : ""}
+        ${request.status === "approved" && request.unavailabilityResolvedAt ? `<div class="notice good">The owner resolved the item issue. Pickup can continue as scheduled.</div>` : ""}
         ${request.bookingId ? `<a class="btn ghost" href="#/booking/${encodeURIComponent(request.bookingId)}">View booking</a>` : ""}
       </article>`;
     }).join("")}</div>` : ""}
@@ -44,9 +47,19 @@ export function MyBookings({ state }) {
       const actionLabel = booking.status === "active" ? "Open active booking"
         : booking.status === "returning" ? "Continue return"
           : booking.status === "approved" ? "Continue pickup" : "View booking";
+      const refund = state.transactions.find((item) => item.bookingId === booking.id)?.refundRecords
+        ?.find((item) => item.bookingId === booking.id);
+      const borrowerNotice = booking.borrowerNotice?.type === "booking-cancelled"
+        ? `<div class="notice warn"><b>Booking cancelled by the owner.</b> ${escapeHtml(booking.borrowerNotice.reason)} ${refund ? `Full refund estimate: ${money(refund.totalAmount)} · ${escapeHtml(refund.status)}.` : ""} No funds were charged or refunded.</div>`
+        : booking.borrowerNotice?.type === "item-unavailable"
+          ? `<div class="notice warn"><b>Item unavailable — pickup is on hold.</b> ${escapeHtml(booking.borrowerNotice.reason)} The owner will resolve the issue or cancel the booking.</div>`
+          : booking.borrowerNotice?.type === "item-availability-resolved"
+            ? `<div class="notice good">The owner resolved the item issue. Pickup can continue as scheduled.</div>`
+          : "";
       return `<article class="card"><div class="item-title-row"><h2>${escapeHtml(listing.name)}</h2>${StatusBadge(booking.status)}</div>
         <p class="small muted">${isOwner ? "Borrower" : "Owner"}: ${escapeHtml(other?.name || "Campus member")} · ${escapeHtml(booking.pickupDate)} → ${escapeHtml(booking.returnDate)}</p>
-        <p class="small">Item status: ${booking.status === "approved" ? "Reserved" : ["active", "returning", "disputed"].includes(booking.status) ? "On loan / return workflow" : booking.status === "done" ? "Returned" : escapeHtml(booking.status)}</p>
+        <p class="small">Item status: ${booking.status === "approved" ? "Reserved" : booking.status === "unavailable" ? "Unavailable" : booking.status === "cancelled" ? "Booking canceled" : ["active", "returning", "disputed"].includes(booking.status) ? "On loan / return workflow" : booking.status === "done" ? "Returned" : escapeHtml(booking.status)}</p>
+        ${borrowerNotice}
         ${["active", "returning"].includes(booking.status) ? `<div class="booking-time-summary">
           <div><span>Pickup</span><strong>${escapeHtml(pickupTime)}</strong></div>
           <div><span>Due</span><strong>${escapeHtml(dueTime)}</strong></div>

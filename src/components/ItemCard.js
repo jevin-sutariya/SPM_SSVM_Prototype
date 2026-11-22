@@ -2,6 +2,7 @@ import { getListingAvailability } from "../services/listingService.js";
 import { displayDate } from "../utils/dateUtils.js";
 import { escapeHtml, modeLabel, money } from "../utils/html.js";
 import { StatusBadge } from "./StatusBadge.js";
+import { CategoryMeta, LocationMeta } from "./ListingMeta.js";
 
 export function ItemCard(state, listing) {
   const owner = state.users.find((user) => user.id === listing.ownerId);
@@ -16,7 +17,7 @@ export function ItemCard(state, listing) {
       : '<div class="item-image item-image-placeholder" aria-hidden="true">⌂</div>'}
     <div class="item-content">
       <div class="item-title-row"><h2 class="item-title">${escapeHtml(listing.name)}</h2><span class="price">${price}</span></div>
-      <div class="meta-row"><span>${escapeHtml(listing.category)}</span><span>${escapeHtml(listing.pickup || "Campus pickup")}</span></div>
+      <div class="meta-row">${CategoryMeta(listing.category)}${LocationMeta(listing.pickup || "Campus pickup")}</div>
       <p class="small">${escapeHtml(listing.description)}</p>
       <div class="meta-row"><span>${modeLabel(listing.mode)}</span><span>${listing.deposit ? `Security deposit: ${money(listing.deposit)}` : "No deposit"}</span></div>
       <div class="meta-row"><span>${owner ? "Campus member" : ""}</span><span>Declared value: ${money(listing.value)}</span></div>

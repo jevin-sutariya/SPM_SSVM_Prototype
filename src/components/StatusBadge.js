@@ -7,6 +7,8 @@ const STATUS_LABELS = {
   returning: "Return Pending",
   done: "Return Completed",
   disputed: "Dispute Under Review",
+  unavailable: "Item Unavailable",
+  cancelled: "Booking Canceled",
   declined: "Request Declined",
   paused: "Paused",
   deleted: "Deleted",

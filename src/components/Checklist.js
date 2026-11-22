@@ -33,11 +33,20 @@ export function ConditionChecklist(booking, phase, role) {
   const confirmed = booking[`${phase}Confirmed`][role];
   const checks = booking[`${phase}Checks`][role] || {};
   const allChecked = CHECKLIST_LABELS.every((_, index) => checks[index]);
+  const incompleteAllowed = phase === "return" &&
+    ["damage", "missing-accessories"].includes(booking.condition);
   const evidence = booking[`${phase}Evidence`] || [];
-  return `<form class="card" data-form="complete-checklist" data-id="${escapeHtml(booking.id)}" data-phase="${phase}" novalidate>
+  return `<form class="card" data-form="complete-checklist" data-id="${escapeHtml(booking.id)}" data-phase="${phase}" data-incomplete-allowed="${incompleteAllowed}" novalidate>
     <h2>${phase === "pickup" ? "Pickup condition checklist" : "Return condition checklist"}</h2>
     <p class="small muted">Both parties complete their own checklist. Photo evidence is optional and stored only in this browser.</p>
-    ${CHECKLIST_LABELS.map((label, index) => `<label class="checkline"><input type="checkbox" name="check-${index}" ${checks[index] ? "checked" : ""} ${confirmed ? "disabled" : ""}><span>${escapeHtml(label)}</span></label>`).join("")}
+    <div class="notice warn" data-incomplete-notice ${incompleteAllowed ? "" : "hidden"}>Unchecked items will be marked as needing review. Both participants can submit this return checklist.</div>
+    ${CHECKLIST_LABELS.map((label, index) => {
+      const warning = incompleteAllowed && !checks[index];
+      return `<label class="checkline ${warning ? "warning" : ""}" data-checkline="${index}">
+        <input type="checkbox" name="check-${index}" ${checks[index] ? "checked" : ""} ${confirmed ? "disabled" : ""}>
+        <span>${escapeHtml(label)}</span><small class="check-warning" ${warning ? "" : "hidden"}>Needs review</small>
+      </label>`;
+    }).join("")}
     <div class="field"><label>${phase === "pickup" ? "Pickup condition photos" : "Return condition photos"}</label>
       <input type="file" name="evidence" accept="image/*" multiple ${confirmed ? "disabled" : ""}>
       <small>Images are resized before local storage.</small>
@@ -51,7 +60,7 @@ export function ConditionChecklist(booking, phase, role) {
     ${phase === "pickup" ? `<div class="field"><label for="pickup-notes">Pickup notes (optional)</label><textarea id="pickup-notes" name="pickupNotes" maxlength="500" ${confirmed ? "disabled" : ""}>${escapeHtml(booking.pickupNotes || "")}</textarea></div>` : ""}
     ${phase === "return" ? `<div class="field"><label for="return-notes">Return notes (optional)</label><textarea id="return-notes" name="returnNotes" maxlength="500" ${confirmed ? "disabled" : ""}>${escapeHtml(booking.returnNotes || "")}</textarea></div>` : ""}
     <div class="error-text" data-error role="alert"></div>
-    <div class="actions"><button class="btn teal" ${confirmed || !allChecked ? "disabled" : ""}>${confirmed ? "Checklist confirmed ✓" : "Save checklist and confirm"}</button></div>
+    <div class="actions"><button class="btn teal" ${confirmed || (!allChecked && !incompleteAllowed) ? "disabled" : ""}>${confirmed ? "Checklist confirmed ✓" : "Save checklist and confirm"}</button></div>
     <div class="small muted">${booking[`${phase}Confirmed`].owner ? "Owner confirmed" : "Owner not confirmed"} · ${booking[`${phase}Confirmed`].borrower ? "Borrower confirmed" : "Borrower not confirmed"}</div>
   </form>`;
 }

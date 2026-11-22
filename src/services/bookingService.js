@@ -1,10 +1,10 @@
 import { CHECKLIST_LABELS } from "../utils/constants.js";
 import { dayCount, datesOverlap, dateString } from "../utils/dateUtils.js";
 import { isVerified, makeId } from "../utils/html.js";
-import { getListing, findApprovedCollision } from "./listingService.js";
-import { createTransaction, serviceFee } from "./paymentService.js";
+import { getListing, getUnresolvedDisputeForListing, findApprovedCollision } from "./listingService.js?disputes=1";
+import { createTransaction, recordUnavailabilityRefund, serviceFee } from "./paymentService.js";
 
-const BOOKED_STATUSES = ["approved", "active", "returning", "disputed"];
+const BOOKED_STATUSES = ["approved", "unavailable", "active", "returning", "disputed"];
 
 function randomCode() {
   return String(Math.floor(100000 + Math.random() * 900000));
@@ -12,6 +12,21 @@ function randomCode() {
 
 function rentalPrice(listing, requestedMode) {
   return requestedMode === "rent" && listing.mode === "rent" ? Number(listing.price) : 0;
+}
+
+function assertExchangeAvailable(booking, phase, allowActivePickup = false) {
+  if (!["pickup", "return"].includes(phase)) throw new Error("Choose a valid exchange phase.");
+  const allowedStatuses = phase === "pickup"
+    ? allowActivePickup ? ["approved", "active"] : ["approved"]
+    : ["active", "returning"];
+  const disputedReturn = phase === "return" && booking.status === "disputed" &&
+    ["active", "returning"].includes(booking.disputedFromStatus);
+  if (!allowedStatuses.includes(booking.status) && !disputedReturn) {
+    throw new Error(`The ${phase} exchange is not available for this booking.`);
+  }
+  if (phase === "pickup" && booking.pickupDate > dateString()) {
+    throw new Error("Pickup is not available before the requested pickup date.");
+  }
 }
 
 export function getBooking(state, id) {
@@ -23,13 +38,18 @@ export function getListingForBooking(state, booking) {
 }
 
 export function getRole(booking, userId) {
-  return booking.ownerId === userId ? "owner" : "borrower";
+  if (booking.ownerId === userId) return "owner";
+  if (booking.borrowerId === userId) return "borrower";
+  throw new Error("You are not a participant in this booking.");
 }
 
 export function createRequest(state, borrowerId, input) {
   const borrower = state.users.find((user) => user.id === borrowerId);
   const listing = getListing(state, input.listingId);
   if (!isVerified(borrower)) throw new Error("Identity verification is required before requesting a booking, but verification is not currently available.");
+  if (listing && getUnresolvedDisputeForListing(state, listing.id)) {
+    throw new Error("This item is unavailable while a related dispute is under review.");
+  }
   if (!listing || listing.status !== "active" || listing.ownerId === borrowerId) {
     throw new Error("This listing is unavailable for your account.");
   }
@@ -93,6 +113,11 @@ export function approveRequest(state, ownerId, requestId) {
     request.declineReason = "The listing is paused or deleted and is no longer available.";
     return { request, booking: null, conflict: true };
   }
+  if (getUnresolvedDisputeForListing(state, listing.id)) {
+    request.status = "declined";
+    request.declineReason = "A related item dispute is under review and this listing cannot be booked.";
+    return { request, booking: null, conflict: true };
+  }
   if (findApprovedCollision(state, request.listingId, request.pickupDate, request.returnDate)) {
     request.status = "declined";
     request.declineReason = "Dates overlap a booking that has already been approved.";
@@ -153,7 +178,98 @@ export function declineRequest(state, ownerId, requestId, reason = "") {
   return request;
 }
 
+export function reportItemUnavailable(state, ownerId, bookingId, reason, decision) {
+  const booking = getBooking(state, bookingId);
+  if (!booking || booking.ownerId !== ownerId) {
+    throw new Error("You can only report an item unavailable for your own booking.");
+  }
+  if (!["approved", "unavailable"].includes(booking.status)) {
+    throw new Error("Only an upcoming approved booking can be marked unavailable.");
+  }
+  if (!["pause", "cancel"].includes(decision)) {
+    throw new Error("Choose whether to pause the item or cancel the booking.");
+  }
+
+  const listing = getListing(state, booking.listingId);
+  if (!listing || listing.ownerId !== ownerId || listing.status === "deleted") {
+    throw new Error("The item listing is no longer available to update.");
+  }
+  const reportReason = String(reason || booking.unavailabilityReport?.reason || "").trim();
+  if (!reportReason || reportReason.length > 500) {
+    throw new Error("Enter a reason of 1 to 500 characters.");
+  }
+
+  let report = booking.unavailabilityReport;
+  if (booking.status === "approved") {
+    if (listing.unavailabilityReport && !listing.unavailabilityReport.resolvedAt) {
+      throw new Error("This item already has an unresolved availability report.");
+    }
+    const reportedAt = new Date().toISOString();
+    report = {
+      id: makeId("unavailable"),
+      listingId: listing.id,
+      reason: reportReason,
+      reportedBy: ownerId,
+      reportedAt
+    };
+    listing.status = "paused";
+    listing.unavailabilityReport = report;
+
+    state.bookings
+      .filter((item) => item.listingId === listing.id && item.status === "approved")
+      .forEach((item) => {
+        item.status = "unavailable";
+        item.unavailabilityReport = { ...report };
+        item.pickupCodes = null;
+        item.pickupExchange = { owner: false, borrower: false };
+        item.borrowerNotice = {
+          type: "item-unavailable",
+          reason: report.reason,
+          createdAt: reportedAt
+        };
+        const request = state.requests.find((row) => row.id === item.requestId);
+        if (request) {
+          request.status = "unavailable";
+          request.unavailabilityReason = report.reason;
+        }
+      });
+  } else if (!report || report.resolvedAt) {
+    throw new Error("This booking no longer has an unresolved availability report.");
+  }
+
+  if (decision === "pause") {
+    if (booking.status !== "unavailable") throw new Error("The item is already unavailable.");
+    return { booking, listing, refund: null };
+  }
+
+  const cancelledAt = new Date().toISOString();
+  const cancellationReason = reportReason;
+  booking.status = "cancelled";
+  booking.cancelledAt = cancelledAt;
+  booking.cancelledBy = ownerId;
+  booking.cancellationReason = cancellationReason;
+  booking.pickupCancelledAt = cancelledAt;
+  booking.pickupCodes = null;
+  booking.borrowerNotice = {
+    type: "booking-cancelled",
+    reason: cancellationReason,
+    createdAt: cancelledAt
+  };
+  const request = state.requests.find((row) => row.id === booking.requestId);
+  if (request) {
+    request.status = "cancelled";
+    request.cancellationReason = cancellationReason;
+  }
+
+  let transaction = state.transactions.find((item) => item.bookingId === booking.id);
+  if (!transaction) transaction = createTransaction(state, booking, listing);
+  transaction.depositReleaseStatus = booking.depositAmount ? "Not processed" : "No deposit";
+  const refund = recordUnavailabilityRefund(transaction, booking, cancellationReason);
+  return { booking, listing, refund };
+}
+
 export function startExchange(booking, phase) {
+  assertExchangeAvailable(booking, phase);
   const codesKey = `${phase}Codes`;
   if (!booking[codesKey]) {
     booking[codesKey] = { borrower: randomCode(), owner: randomCode() };
@@ -162,12 +278,17 @@ export function startExchange(booking, phase) {
 }
 
 export function confirmExchange(booking, phase, userId, enteredCode) {
+  getRole(booking, userId);
+  assertExchangeAvailable(booking, phase, true);
   const codes = booking[`${phase}Codes`];
   if (!codes) throw new Error("The code exchange has not started.");
   const role = getRole(booking, userId);
   const otherRole = role === "owner" ? "borrower" : "owner";
   if (enteredCode !== codes[otherRole]) {
     throw new Error("That code does not match. Ask the other person to show their private code.");
+  }
+  if (booking[`${phase}Exchange`][role]) {
+    throw new Error("This code has already been confirmed.");
   }
   booking[`${phase}Exchange`][role] = true;
   if (phase === "return" && booking.returnExchange.owner && booking.returnExchange.borrower && booking.status !== "disputed") {
@@ -177,12 +298,21 @@ export function confirmExchange(booking, phase, userId, enteredCode) {
 }
 
 export function completeChecklist(booking, phase, userId, checks, evidence = [], options = {}) {
+  const role = getRole(booking, userId);
+  assertExchangeAvailable(booking, phase, true);
   const exchange = booking[`${phase}Exchange`];
   if (!exchange.owner || !exchange.borrower) throw new Error("Both exchange codes must be confirmed first.");
   const allChecked = CHECKLIST_LABELS.every((_, index) => checks[index]);
-  if (!allChecked) throw new Error("Complete every checklist item before confirming.");
+  const ownerCondition = phase === "return" && role === "owner" &&
+    ["acceptable", "damage", "missing-accessories"].includes(options.condition)
+    ? options.condition
+    : booking.condition || "acceptable";
+  const incompleteReturnAllowed = phase === "return" &&
+    ["damage", "missing-accessories"].includes(ownerCondition);
+  if (!allChecked && !incompleteReturnAllowed) {
+    throw new Error("Complete every checklist item before confirming.");
+  }
 
-  const role = getRole(booking, userId);
   booking[`${phase}Checks`][role] = checks;
   booking[`${phase}Evidence`] = [...new Set([...(booking[`${phase}Evidence`] || []), ...evidence])];
   booking[`${phase}Confirmed`][role] = true;
@@ -190,9 +320,7 @@ export function completeChecklist(booking, phase, userId, checks, evidence = [],
     booking.pickupNotes = options.pickupNotes || booking.pickupNotes || "";
   } else if (phase === "return") {
     booking.returnNotes = options.returnNotes || "";
-    if (role === "owner" && ["damage", "missing-accessories"].includes(options.condition)) {
-      booking.condition = options.condition;
-    }
+    if (role === "owner") booking.condition = ownerCondition;
   }
 
   const bothConfirmed = booking[`${phase}Confirmed`].owner && booking[`${phase}Confirmed`].borrower;
@@ -209,11 +337,17 @@ export function completeChecklist(booking, phase, userId, checks, evidence = [],
       confirmedAt: new Date().toISOString()
     };
   }
-  return { role, bothConfirmed, damageReported: phase === "return" && booking.condition !== "acceptable" };
+  return {
+    role,
+    bothConfirmed,
+    damageReported: phase === "return" && role === "owner" && booking.condition !== "acceptable"
+  };
 }
 
 export function startReturn(booking) {
-  if (!["active", "returning", "disputed"].includes(booking.status)) {
+  const disputedReturn = booking.status === "disputed" &&
+    ["active", "returning"].includes(booking.disputedFromStatus);
+  if (!["active", "returning"].includes(booking.status) && !disputedReturn) {
     throw new Error("The return workflow is not available for this booking.");
   }
   startExchange(booking, "return");

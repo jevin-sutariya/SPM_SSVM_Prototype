@@ -52,15 +52,6 @@ export async function register(state, { name, email, password }) {
   return user;
 }
 
-export async function resetPassword(state, email, password) {
-  const user = state.users.find((account) => account.email.toLowerCase() === email.toLowerCase());
-  if (!user) throw new Error("No account was found for that email.");
-  if (!validPassword(password)) throw new Error("Use at least 8 characters with at least one letter and one number.");
-  Object.assign(user, await hashPassword(password));
-  user.passwordChanged = true;
-  return user;
-}
-
 export function logout(state) {
   state.currentUserId = null;
 }

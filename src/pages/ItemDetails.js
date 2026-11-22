@@ -1,7 +1,8 @@
-import { getListingAvailability } from "../services/listingService.js";
+import { getListingAvailability, getUnresolvedDisputeForListing } from "../services/listingService.js?disputes=1";
 import { displayDate, futureDate } from "../utils/dateUtils.js";
 import { escapeHtml, modeLabel, money } from "../utils/html.js";
 import { StatusBadge } from "../components/StatusBadge.js";
+import { CategoryMeta, LocationMeta } from "../components/ListingMeta.js";
 import { DEPOSIT_VALUE_THRESHOLD } from "../utils/constants.js";
 
 export function ItemDetails({ state, listingId }) {
@@ -9,16 +10,18 @@ export function ItemDetails({ state, listingId }) {
   if (!listing || listing.status === "deleted") return '<div class="empty">This listing is no longer available.</div>';
   const owner = state.users.find((user) => user.id === listing.ownerId);
   const availability = getListingAvailability(state, listing);
+  const activeDispute = getUnresolvedDisputeForListing(state, listing.id);
   const canRent = listing.mode === "rent";
   const isMine = listing.ownerId === state.currentUserId;
-  const unavailable = listing.status !== "active";
+  const unavailable = listing.status !== "active" || Boolean(activeDispute);
   return `<a class="btn ghost" href="#/browse">← Back to browse</a>
     <section class="card narrow-card detail-card">
       ${listing.image ? `<img class="detail-image" src="${escapeHtml(listing.image)}" alt="${escapeHtml(listing.name)}">` : ""}
       <div class="item-title-row"><h1>${escapeHtml(listing.name)}</h1>${unavailable ? StatusBadge("paused", "Unavailable") : ""}</div>
-      <div class="meta-row"><span>${escapeHtml(listing.category)}</span><span>${owner ? "Campus member" : ""}</span><span>Declared value: ${money(listing.value)}</span></div>
+      <div class="meta-row">${CategoryMeta(listing.category)}<span>${owner ? "Campus member" : ""}</span><span>Declared value: ${money(listing.value)}</span></div>
       <p class="pre-line">${escapeHtml(listing.description)}</p>
-      <p><b>Availability:</b> ${escapeHtml(listing.availability)}<br><b>Pickup:</b> ${escapeHtml(listing.pickup)}</p>
+      <p><b>Availability:</b> ${escapeHtml(listing.availability)}</p>
+      <p class="meta-row">${LocationMeta(listing.pickup)}</p>
       <div class="summary">
         <div class="summary-row"><span>Borrowing mode</span><strong>${modeLabel(listing.mode)}</strong></div>
         <div class="summary-row"><span>Rental fee</span><strong>${canRent ? `${money(listing.price)} / day` : "Free"}</strong></div>
@@ -28,7 +31,9 @@ export function ItemDetails({ state, listingId }) {
         ? `<div class="notice warn">This item is above the $${DEPOSIT_VALUE_THRESHOLD} value threshold and needs a security deposit before it can be published.</div>`
         : ""}
       ${unavailable
-        ? '<div class="notice warn">This item is paused by its owner and cannot be requested right now.</div>'
+        ? activeDispute
+          ? '<div class="notice warn">Booking requests are paused while a dispute involving this item is under review.</div>'
+          : `<div class="notice warn">This item is unavailable${listing.unavailabilityReport?.reason ? `: ${escapeHtml(listing.unavailabilityReport.reason)}` : " because it is paused by its owner"} and cannot be requested right now.</div>`
         : availability
           ? `<div class="notice warn">${availability.status} ${displayDate(availability.pickupDate)}–${displayDate(availability.availableDate)} · Next available ${displayDate(availability.availableDate)}</div>`
           : `<div class="notice good">Available now · ${escapeHtml(listing.availability || "By arrangement")}</div>`}

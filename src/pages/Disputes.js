@@ -36,21 +36,9 @@ export function Disputes({ state }) {
     </article>`).join("")}</div>`;
 }
 
-export function Support({ state }) {
-  const rows = state.disputes;
-  return `<h1>Dispute review</h1><p class="muted">Review case details and record a resolution decision. No funds are transferred or held through this screen.</p>
-    ${!rows.length ? '<div class="empty">No disputes to review. A user can open a dispute from their booking.</div>' :
-      `<div class="grid">${rows.map((dispute) => `<article class="card">
-        <div class="item-title-row"><h2>${escapeHtml(dispute.itemName)}</h2>${StatusBadge(dispute.status === "Resolved" ? "done" : "disputed", dispute.status)}</div>
-        <p class="small"><b>${escapeHtml(dispute.category)}</b><br>${escapeHtml(dispute.description)}</p>
-        <p class="small muted">Borrower: ${escapeHtml(state.users.find((user) => user.id === dispute.borrowerId)?.name || "")} · Owner: ${escapeHtml(state.users.find((user) => user.id === dispute.ownerId)?.name || "")}</p>
-        <p class="small">Security deposit: ${money(dispute.depositAmount)} · ${escapeHtml(depositStatusLabel(dispute.depositStatus))} · photos ${dispute.evidence.length}</p>
-        ${dispute.evidence.map((photo) => `<img class="evidence" src="${escapeHtml(photo)}" alt="Dispute evidence">`).join("")}
-        ${dispute.status !== "Resolved" ? `<div class="actions">
-          <button class="btn ghost" data-action="dispute-review" data-id="${escapeHtml(dispute.id)}">Mark under review</button>
-          <button class="btn teal" data-action="resolve-dispute" data-id="${escapeHtml(dispute.id)}" data-outcome="release">Record release decision</button>
-          <button class="btn danger" data-action="resolve-dispute" data-id="${escapeHtml(dispute.id)}" data-outcome="withhold">Record withholding decision</button>
-        </div>` : `<p class="small">Resolution: ${escapeHtml(dispute.resolution)}</p>`}
-      </article>`).join("")}`}
-    </div>`;
+export function Support() {
+  return `<section class="card narrow-card">
+    <h1>Dispute review</h1>
+    <div class="notice warn">Dispute review is unavailable until secure support staff access is configured. Your case remains visible to the booking participants in My Disputes. BorrowIT does not hold funds.</div>
+  </section>`;
 }

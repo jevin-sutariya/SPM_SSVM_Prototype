@@ -11,7 +11,6 @@ export function Profile({ user, offlineChecklistEnabled }) {
     <div class="actions">
       <a class="btn teal" href="#/verify">Identity Verification</a>
       <a class="btn ghost" href="#/disputes">My disputes</a>
-      <a class="btn ghost" href="#/support">Dispute review</a>
       <button class="btn primary" data-action="toggle-offline-checklist">
         ${offlineChecklistEnabled ? "Resume online mode" : "Enable offline checklist support"}
       </button>

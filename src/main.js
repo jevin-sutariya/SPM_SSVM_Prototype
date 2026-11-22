@@ -20,7 +20,7 @@ import { TransactionHistory } from "./pages/TransactionHistory.js";
 import { Receipt } from "./pages/Receipt.js";
 import { Profile } from "./pages/Profile.js";
 import { DisputeForm, Disputes, Support } from "./pages/Disputes.js";
-import { authenticate, logout, register, resetPassword } from "./services/authService.js";
+import { authenticate, logout, register } from "./services/authService.js";
 import { loadState, parseExternalState, saveState } from "./services/storageService.js";
 import {
   approveRequest,
@@ -29,12 +29,13 @@ import {
   createRequest,
   declineRequest,
   getBooking,
+  reportItemUnavailable,
   startExchange,
   startReturn
 } from "./services/bookingService.js";
 import { deleteListing, saveListing, searchListings, toggleListing } from "./services/listingService.js";
 import { serviceFee, settleCleanReturn } from "./services/paymentService.js";
-import { openDispute, resolveDispute, reviewDispute } from "./services/disputeService.js";
+import { openDispute } from "./services/disputeService.js";
 import { collectImages, readImage } from "./utils/validation.js";
 import { getOfflineQueue, queueOfflineChecklist, syncOfflineQueue } from "./services/offlineSyncService.js";
 import { applyPickupPayment } from "./services/transactionService.js";
@@ -178,10 +179,10 @@ function updateRequestEstimate() {
     <p class="small muted">Payment processing is unavailable. These amounts are estimates only.</p>`;
 }
 
-async function submitForm(form) {
+async function submitForm(form, submitter) {
   if (form.dataset.submitting === "true") return;
   form.dataset.submitting = "true";
-  const submitButton = form.querySelector('button[type="submit"], button:not([type])');
+  const submitButton = submitter || form.querySelector('button[type="submit"], button:not([type])');
   if (submitButton) submitButton.disabled = true;
   try {
     const data = new FormData(form);
@@ -207,14 +208,6 @@ async function submitForm(form) {
       saveState(state);
       navigate("verify");
       showToast(`Welcome to BorrowIT, ${user.name}.`);
-      return;
-    }
-
-    if (formType === "reset-password") {
-      await resetPassword(state, value("email"), value("password"));
-      saveState(state);
-      navigate("login");
-      showToast("Password updated. Sign in with your new password.");
       return;
     }
 
@@ -353,6 +346,25 @@ async function submitForm(form) {
       showToast(`Dispute ${dispute.id} opened and pending review. No funds are held.`);
     }
 
+    if (formType === "item-unavailable") {
+      const decision = submitter?.name === "decision" ? submitter.value : "";
+      if (decision === "cancel" && !window.confirm(
+        "Cancel this booking and upcoming pickup? BorrowIT will record the full estimated refund, but cannot process it because no payment provider is connected."
+      )) return;
+      const result = reportItemUnavailable(
+        state,
+        state.currentUserId,
+        form.dataset.id,
+        value("reason"),
+        decision
+      );
+      saveState(state);
+      render();
+      showToast(decision === "cancel"
+        ? `Booking canceled. Full estimated refund of ${money(result.refund.totalAmount)} recorded as not processed.`
+        : "Item paused and borrower notification saved. Pickup is on hold.");
+    }
+
   } catch (error) {
     setFormError(form, error.message);
   } finally {
@@ -408,8 +420,13 @@ function handleClick(event) {
     render();
   } else if (action === "toggle-listing") {
     try {
+      const current = state.listings.find((item) => item.id === id);
+      const resolvingIssue = current?.status === "paused" &&
+        current.unavailabilityReport && !current.unavailabilityReport.resolvedAt;
       const listing = toggleListing(state, state.currentUserId, id);
-      saveAndRender(`Listing ${listing.status}.`);
+      saveAndRender(resolvingIssue
+        ? "Issue marked resolved. Listing reactivated and eligible bookings resumed."
+        : `Listing ${listing.status}.`);
     } catch (error) { showToast(error.message); }
   } else if (action === "delete-listing") {
     const listing = state.listings.find((item) => item.id === id);
@@ -436,10 +453,12 @@ function handleClick(event) {
       saveAndRender("Request declined.");
     } catch (error) { showToast(error.message); }
   } else if (action === "start-pickup") {
-    const booking = getBooking(state, id);
-    if (!booking || ![booking.borrowerId, booking.ownerId].includes(state.currentUserId)) return showToast("Booking not found.");
-    if (!booking.pickupCodes) startExchange(booking, "pickup");
     try {
+      const booking = getBooking(state, id);
+      if (!booking || ![booking.borrowerId, booking.ownerId].includes(state.currentUserId)) {
+        throw new Error("Booking not found.");
+      }
+      if (!booking.pickupCodes) startExchange(booking, "pickup");
       saveState(state);
       render();
     } catch (error) { showToast(`Could not save pickup codes: ${error.message}`); }
@@ -449,7 +468,9 @@ function handleClick(event) {
       if (!booking || ![booking.borrowerId, booking.ownerId].includes(state.currentUserId)) throw new Error("Booking not found.");
       startReturn(booking);
       saveState(state);
-      navigate(`return/${encodeURIComponent(id)}`);
+      const returnRoute = `#/return/${encodeURIComponent(id)}`;
+      if (location.hash === returnRoute) render();
+      else navigate(`return/${encodeURIComponent(id)}`);
     } catch (error) { showToast(error.message); }
   } else if (action === "toggle-offline-checklist") {
     const nextOffline = !isOfflineChecklistEnabled();
@@ -460,19 +481,6 @@ function handleClick(event) {
       if (result.synced) showToast(`${result.synced} checklist change${result.synced === 1 ? "" : "s"} are available in this browser.`);
     }
     saveAndRender(nextOffline ? "Offline checklist support enabled." : "Online mode resumed. Changes remain saved in this browser.");
-  } else if (action === "dispute-review") {
-    try {
-      const dispute = state.disputes.find((item) => item.id === id);
-      reviewDispute(dispute);
-      saveAndRender("Dispute marked under review.");
-    } catch (error) { showToast(error.message); }
-  } else if (action === "resolve-dispute") {
-    const outcome = button.dataset.outcome;
-    if (!window.confirm(`Record a ${outcome === "release" ? "release" : "withholding"} decision for this deposit? No funds will move.`)) return;
-    try {
-      resolveDispute(state, id, outcome);
-      saveAndRender("Decision recorded. No funds have been transferred or refunded.");
-    } catch (error) { showToast(error.message); }
   }
 }
 
@@ -492,6 +500,24 @@ async function previewImages(input) {
     }
   } catch (error) {
     setFormError(form, error.message);
+  }
+}
+
+function updateChecklistState(form) {
+  const allowIncomplete = form.dataset.incompleteAllowed === "true";
+  const checkboxes = [...form.querySelectorAll('input[type="checkbox"][name^="check-"]')];
+  for (const checkbox of checkboxes) {
+    const checkline = checkbox.closest("[data-checkline]");
+    const warning = checkline?.querySelector(".check-warning");
+    const showWarning = allowIncomplete && !checkbox.checked;
+    checkline?.classList.toggle("warning", showWarning);
+    if (warning) warning.hidden = !showWarning;
+  }
+  const notice = form.querySelector("[data-incomplete-notice]");
+  if (notice) notice.hidden = !allowIncomplete;
+  const submit = form.querySelector('button[type="submit"], button:not([type])');
+  if (submit && !submit.textContent.includes("confirmed")) {
+    submit.disabled = !allowIncomplete && !checkboxes.every((item) => item.checked);
   }
 }
 
@@ -531,12 +557,15 @@ function handleChange(event) {
       if (borrowingOnly) price.value = "0";
     }
     if (help) help.textContent = borrowingOnly ? "Free borrowing has no rental charge." : "Required for rental listings.";
+  } else if (target.matches("#return-condition")) {
+    const form = target.closest('form[data-form="complete-checklist"]');
+    if (form) {
+      form.dataset.incompleteAllowed = String(target.value !== "acceptable");
+      updateChecklistState(form);
+    }
   } else if (target.matches('input[type="checkbox"][name^="check-"]')) {
     const form = target.closest('form[data-form="complete-checklist"]');
-    const submit = form?.querySelector('button[type="submit"], button:not([type])');
-    if (form && submit && !submit.textContent.includes("confirmed")) {
-      submit.disabled = ![...form.querySelectorAll('input[type="checkbox"][name^="check-"]')].every((item) => item.checked);
-    }
+    if (form) updateChecklistState(form);
   }
 }
 
@@ -592,7 +621,7 @@ async function initialize() {
       const form = event.target.closest("form[data-form]");
       if (!form) return;
       event.preventDefault();
-      submitForm(form);
+      submitForm(form, event.submitter);
     });
     app.addEventListener("change", handleChange);
     app.addEventListener("input", handleInput);
