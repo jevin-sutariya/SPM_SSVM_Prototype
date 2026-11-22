@@ -29,7 +29,7 @@ export function CreateListing({ state, listingId }) {
           <div class="field"><label for="listing-category">Category</label><select id="listing-category" name="category" required>
             ${CATEGORIES.map((category) => `<option value="${escapeHtml(category)}" ${listing?.category === category ? "selected" : ""}>${escapeHtml(category)}</option>`).join("")}
           </select></div>
-          <div class="field"><label for="listing-value">Declared item value ($)</label><input id="listing-value" type="number" name="value" min="0" step="1" required value="${value("value", "50")}"><small>Items above $${DEPOSIT_VALUE_THRESHOLD} require a refundable deposit.</small></div>
+          <div class="field"><label for="listing-value">Declared item value ($)</label><input id="listing-value" type="number" name="value" min="0" step="1" required value="${value("value", "50")}"><small>Items above $${DEPOSIT_VALUE_THRESHOLD} require a security deposit.</small></div>
         </div>
         <div class="two-col">
           <div class="field"><label for="listing-mode">Lending mode</label><select id="listing-mode" name="mode" data-listing-mode required>
@@ -41,13 +41,13 @@ export function CreateListing({ state, listingId }) {
           </div>
         </div>
         <div class="two-col">
-          <div class="field"><label for="listing-deposit">Refundable deposit ($)</label><input id="listing-deposit" type="number" name="deposit" min="0" step="0.01" required data-auto-deposit="true" value="${listing ? value("deposit", "0") : initialDeposit}"><small>Default is 70% of declared value for items above $${DEPOSIT_VALUE_THRESHOLD}. Both free lending and rental can require a deposit.</small></div>
+          <div class="field"><label for="listing-deposit">Security deposit ($)</label><input id="listing-deposit" type="number" name="deposit" min="0" step="0.01" required data-auto-deposit="true" value="${listing ? value("deposit", "0") : initialDeposit}"><small>Default is 70% of declared value for items above $${DEPOSIT_VALUE_THRESHOLD}. Both free lending and rental can require a deposit.</small></div>
           <div class="field"><label for="listing-availability">Availability</label><input id="listing-availability" name="availability" required maxlength="120" value="${value("availability", "By arrangement")}"></div>
         </div>
         <div class="field"><label for="listing-pickup">Pickup location</label><input id="listing-pickup" name="pickup" required maxlength="160" value="${value("pickup", "Concordia campus")}"></div>
         <div class="error-text" data-error role="alert"></div>
         <div class="actions"><button class="btn teal">${listing ? "Save changes" : "Publish listing"}</button><a class="btn ghost" href="#/listings">Cancel</a></div>
       </form>
-      <div class="notice">Identity verification is simulated. Verified users are required to publish a listing.</div>
+      <div class="notice">Identity verification is required before publishing a listing. Secure identity verification is not currently available.</div>
     </section>`;
 }

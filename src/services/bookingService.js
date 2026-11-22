@@ -29,7 +29,7 @@ export function getRole(booking, userId) {
 export function createRequest(state, borrowerId, input) {
   const borrower = state.users.find((user) => user.id === borrowerId);
   const listing = getListing(state, input.listingId);
-  if (!isVerified(borrower)) throw new Error("Verify your account before requesting a booking.");
+  if (!isVerified(borrower)) throw new Error("Identity verification is required before requesting a booking, but verification is not currently available.");
   if (!listing || listing.status !== "active" || listing.ownerId === borrowerId) {
     throw new Error("This listing is unavailable for your account.");
   }
@@ -112,7 +112,7 @@ export function approveRequest(state, ownerId, requestId) {
     rentalFee: request.rentalFee,
     serviceFee: request.serviceFee,
     depositAmount: request.depositAmount,
-    depositStatus: request.depositAmount ? "Held (simulated)" : "No deposit",
+    depositStatus: request.depositAmount ? "Not processed" : "No deposit",
     status: "approved",
     pickupCodes: null,
     returnCodes: null,
@@ -201,8 +201,8 @@ export function completeChecklist(booking, phase, userId, checks, evidence = [],
     booking.pickupAt = new Date().toISOString();
     booking.returnDeadline = `${booking.returnDate}T23:59:59`;
     booking.pickupPayment = {
-      rentalChargeStatus: "Charged (simulated)",
-      depositHoldStatus: booking.depositAmount ? "Deposit held (simulated)" : "No deposit",
+      rentalChargeStatus: "Not processed",
+      depositHoldStatus: booking.depositAmount ? "Not processed" : "No deposit",
       rentalAmount: booking.rentalFee,
       serviceFeeAmount: booking.serviceFee,
       depositAmount: booking.depositAmount,

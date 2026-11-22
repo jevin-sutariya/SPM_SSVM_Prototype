@@ -11,16 +11,13 @@ export function Pickup({ state, bookingId }) {
   const role = getRole(booking, state.currentUserId);
   return `<a class="btn ghost" href="#/bookings">← My bookings</a>
     <section class="narrow-card">
-      <div class="item-title-row"><h1>Pickup handover</h1>${StatusBadge(booking.status)}</div>
+      <div class="item-title-row"><h1>Pickup handover</h1>${StatusBadge(booking.status, booking.status === "approved" ? "Ready for Pickup" : "Rental Active")}</div>
       <p class="muted">${escapeHtml(listing.name)} · ${escapeHtml(booking.pickupDate)} → ${escapeHtml(booking.returnDate)}</p>
       <p><b>Pickup location:</b> ${escapeHtml(listing.pickup)}</p>
       ${booking.status === "approved" && !booking.pickupCodes ? `<div class="notice">Start the handover to generate separate private codes for each participant.</div><button class="btn primary" data-action="start-pickup" data-id="${escapeHtml(booking.id)}">Start pickup and reveal my code</button>` : ""}
       ${ExchangeCodes(booking, "pickup", role)}
       ${ConditionChecklist(booking, "pickup", role)}
       ${booking.status === "active" ? `<div class="notice good">Pickup complete. The rental is active.</div><a class="btn teal" href="#/active/${encodeURIComponent(booking.id)}">Open active booking</a>` : ""}
-      ${booking.pickupPayment ? `<div class="notice good"><b>Simulated payment after pickup confirmation</b><br>
-        Rental charge: ${booking.pickupPayment.rentalChargeStatus} · ${escapeHtml(String(booking.pickupPayment.rentalAmount.toFixed(2)))}<br>
-        Deposit hold: ${escapeHtml(booking.pickupPayment.depositHoldStatus)} · ${escapeHtml(String(booking.pickupPayment.depositAmount.toFixed(2)))}
-      </div>` : ""}
+      ${booking.pickupPayment ? `<div class="notice">Pickup is confirmed. Payment status: <b>Not processed</b>. No rental fee has been charged and no deposit has been authorized.</div>` : ""}
     </section>`;
 }

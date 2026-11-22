@@ -14,11 +14,11 @@ export function Return({ state, bookingId }) {
       <div class="item-title-row"><h1>Return item</h1>${StatusBadge(booking.status)}</div>
       <p class="muted">${escapeHtml(listing.name)} · Return due ${escapeHtml(booking.returnDate)}</p>
       ${["active", "returning"].includes(booking.status) && !booking.returnCodes ? `<div class="notice">Start the return exchange to generate a new pair of private six-digit codes.</div><button class="btn primary" data-action="start-return" data-id="${escapeHtml(booking.id)}">Start return and reveal my code</button>` : ""}
-      ${booking.status === "disputed" && booking.disputedFromStatus === "active" && !booking.returnCodes ? `<div class="notice warn">A dispute is open. Complete the return handover while the deposit remains held.</div><button class="btn primary" data-action="start-return" data-id="${escapeHtml(booking.id)}">Start return handover</button>` : ""}
+      ${booking.status === "disputed" && booking.disputedFromStatus === "active" && !booking.returnCodes ? `<div class="notice warn">A dispute is open. Complete the return handover while the case is under review. No funds are held by BorrowIT.</div><button class="btn primary" data-action="start-return" data-id="${escapeHtml(booking.id)}">Start return handover</button>` : ""}
       ${ExchangeCodes(booking, "return", role)}
       ${ConditionChecklist(booking, "return", role)}
       ${booking.returnConfirmed.owner && booking.returnConfirmed.borrower && booking.status === "done"
-        ? '<div class="notice good">Return complete. Deposit and rental settlement have been updated in the simulated transaction history.</div>' : ""}
-      ${booking.status === "disputed" ? '<div class="notice warn">A dispute is open. The deposit remains held pending review.</div>' : ""}
+        ? '<div class="notice good">Return confirmed by both parties. Payment and deposit status remain not processed.</div>' : ""}
+      ${booking.status === "disputed" ? '<div class="notice warn">A dispute is open and pending review. No funds are held by BorrowIT.</div>' : ""}
     </section>`;
 }

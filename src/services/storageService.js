@@ -18,10 +18,10 @@ export async function loadState() {
   } else {
     try {
       state = JSON.parse(stored);
-      if (!isValidState(state)) throw new Error("The saved demo data is incomplete.");
+      if (!isValidState(state)) throw new Error("Saved BorrowIT data is incomplete.");
     } catch (error) {
       state = createDemoData();
-      warning = `Saved demo data could not be read; a fresh demo was started. ${error.message}`;
+      warning = `Saved BorrowIT data could not be read. Fresh local data was created. ${error.message}`;
     }
   }
 
@@ -104,6 +104,6 @@ export function setTabUser(userId) {
 
 export function parseExternalState(serialized) {
   const state = JSON.parse(serialized);
-  if (!isValidState(state)) throw new Error("The updated demo data is incomplete.");
+  if (!isValidState(state)) throw new Error("Updated BorrowIT data is incomplete.");
   return state;
 }

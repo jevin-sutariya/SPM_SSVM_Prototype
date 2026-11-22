@@ -42,7 +42,7 @@ export function searchListings(state, userId, filters) {
 
 export function saveListing(state, userId, values, listingId) {
   const owner = state.users.find((user) => user.id === userId);
-  if (!isVerified(owner)) throw new Error("Verify your account before publishing a listing.");
+  if (!isVerified(owner)) throw new Error("Identity verification is required before publishing a listing, but verification is not currently available.");
   if (!values.name || !values.description || !values.availability || !values.pickup) {
     throw new Error("Complete all required fields.");
   }

@@ -23,7 +23,7 @@ export function ExchangeCodes(booking, phase, role) {
         </form>
       </div>
     </div>
-    <p class="small">${both ? "Both codes verified. The checklist is unlocked." : `Your confirmation: ${complete ? "complete" : "waiting"} · Other party: ${exchange[otherRole] ? "complete" : "waiting"}`}</p>
+    <p class="small">${both ? "Both codes confirmed. The checklist is unlocked." : `Your confirmation: ${complete ? "complete" : "waiting"} · Other party: ${exchange[otherRole] ? "complete" : "waiting"}`}</p>
   </section>`;
 }
 

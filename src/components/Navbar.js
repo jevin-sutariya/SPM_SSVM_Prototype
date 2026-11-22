@@ -1,4 +1,4 @@
-import { escapeHtml, isVerified } from "../utils/html.js";
+import { escapeHtml } from "../utils/html.js";
 
 const links = [
   { route: "browse", label: "Browse" },
@@ -17,7 +17,12 @@ function routeIsActive(route, currentRoute) {
 
 export function Navbar({ state, route }) {
   const user = state.users.find((item) => item.id === state.currentUserId);
-  if (!user) return "";
+  if (!user) {
+    return `<header class="topbar">
+      <a class="brand-link" href="#/home"><span class="brand">BorrowIT</span><span class="tagline">Trusted sharing on campus</span></a>
+      <div class="topbar-actions"><a class="btn ghost" href="#/login">Sign in</a><a class="btn primary" href="#/register">Create account</a></div>
+    </header>`;
+  }
   const link = (entry, mobile = false) => `
     <a class="nav-link ${routeIsActive(entry.route, route) ? "active" : ""} ${mobile ? "mobile-only" : ""}"
       href="#/${entry.route}">${entry.label}</a>`;
@@ -29,7 +34,7 @@ export function Navbar({ state, route }) {
   ];
   return `<header class="topbar">
       <a class="brand-link" href="#/browse"><span class="brand">BorrowIT</span><span class="tagline">Trusted sharing on campus</span></a>
-      <div class="topbar-actions"><span class="account-label">${escapeHtml(user.name)} ${isVerified(user) ? '<span class="badge">✓ Verified</span>' : '<span class="badge amber">Unverified</span>'}</span>
+      <div class="topbar-actions"><span class="account-label">${escapeHtml(user.name)} <span class="badge">Campus member</span></span>
       <button class="btn ghost topbar-logout" type="button" data-action="logout">Log out</button></div>
     </header>
     <nav class="nav desktop-nav" aria-label="Main navigation">${links.map((entry) => link(entry)).join("")}</nav>

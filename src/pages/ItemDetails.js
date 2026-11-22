@@ -1,6 +1,6 @@
 import { getListingAvailability } from "../services/listingService.js";
 import { displayDate, futureDate } from "../utils/dateUtils.js";
-import { escapeHtml, isVerified, modeLabel, money } from "../utils/html.js";
+import { escapeHtml, modeLabel, money } from "../utils/html.js";
 import { StatusBadge } from "../components/StatusBadge.js";
 import { DEPOSIT_VALUE_THRESHOLD } from "../utils/constants.js";
 
@@ -16,23 +16,23 @@ export function ItemDetails({ state, listingId }) {
     <section class="card narrow-card detail-card">
       ${listing.image ? `<img class="detail-image" src="${escapeHtml(listing.image)}" alt="${escapeHtml(listing.name)}">` : ""}
       <div class="item-title-row"><h1>${escapeHtml(listing.name)}</h1>${unavailable ? StatusBadge("paused", "Unavailable") : ""}</div>
-      <div class="meta-row"><span>${escapeHtml(listing.category)}</span><span>${owner && isVerified(owner) ? '<span class="badge">✓ Verified owner</span>' : "Owner not verified"}</span><span>Declared value: ${money(listing.value)}</span></div>
+      <div class="meta-row"><span>${escapeHtml(listing.category)}</span><span>${owner ? "Campus member" : ""}</span><span>Declared value: ${money(listing.value)}</span></div>
       <p class="pre-line">${escapeHtml(listing.description)}</p>
       <p><b>Availability:</b> ${escapeHtml(listing.availability)}<br><b>Pickup:</b> ${escapeHtml(listing.pickup)}</p>
       <div class="summary">
         <div class="summary-row"><span>Borrowing mode</span><strong>${modeLabel(listing.mode)}</strong></div>
-        <div class="summary-row"><span>Daily rental charge</span><strong>${canRent ? `${money(listing.price)} / day` : "Free"}</strong></div>
-        <div class="summary-row"><span>Refundable deposit</span><strong class="held">${listing.deposit ? `${money(listing.deposit)} (held on approval)` : "None"}</strong></div>
+        <div class="summary-row"><span>Rental fee</span><strong>${canRent ? `${money(listing.price)} / day` : "Free"}</strong></div>
+        <div class="summary-row"><span>Security deposit</span><strong class="held">${listing.deposit ? money(listing.deposit) : "None"}</strong></div>
       </div>
       ${listing.value > DEPOSIT_VALUE_THRESHOLD && listing.deposit <= 0
-        ? `<div class="notice warn">This item is above the $${DEPOSIT_VALUE_THRESHOLD} value threshold and needs a refundable deposit before it can be published.</div>`
+        ? `<div class="notice warn">This item is above the $${DEPOSIT_VALUE_THRESHOLD} value threshold and needs a security deposit before it can be published.</div>`
         : ""}
       ${unavailable
         ? '<div class="notice warn">This item is paused by its owner and cannot be requested right now.</div>'
         : availability
           ? `<div class="notice warn">${availability.status} ${displayDate(availability.pickupDate)}–${displayDate(availability.availableDate)} · Next available ${displayDate(availability.availableDate)}</div>`
           : `<div class="notice good">Available now · ${escapeHtml(listing.availability || "By arrangement")}</div>`}
-      ${owner ? `<p class="small muted">Listed by ${escapeHtml(owner.name)}${isVerified(owner) ? " · identity verified" : ""}</p>` : ""}
+      ${owner ? `<p class="small muted">Listed by ${escapeHtml(owner.name)} · Campus member</p>` : ""}
       ${isMine
         ? '<div class="notice">This is your listing. Manage it in My Listings.</div>'
         : unavailable
@@ -46,6 +46,6 @@ export function ItemDetails({ state, listingId }) {
             <div id="request-estimate" class="summary" aria-live="polite"></div>
             <div class="error-text" data-error role="alert"></div><button class="btn primary">Send booking request</button>
           </form>
-          <div class="notice">Verified users only may request, list, or message. This prototype does not provide real-time messaging. Deposits are simulated holds; no real payment is made.</div>`}
+          <div class="notice">Requests are subject to owner approval. Payment processing and deposit authorization are not currently available; no funds are charged or held.</div>`}
     </section>`;
 }

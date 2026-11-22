@@ -1,7 +1,7 @@
 import { getListingForBooking } from "../services/bookingService.js";
 import { getListingAvailability } from "../services/listingService.js";
 import { displayDate } from "../utils/dateUtils.js";
-import { escapeHtml, money } from "../utils/html.js";
+import { depositStatusLabel, escapeHtml, money } from "../utils/html.js";
 import { StatusBadge } from "../components/StatusBadge.js";
 
 function routeForBooking(booking) {
@@ -26,7 +26,7 @@ export function MyBookings({ state }) {
       const listing = state.listings.find((item) => item.id === request.listingId) || request.listingSnapshot;
       return `<article class="card"><div class="item-title-row"><h2>${escapeHtml(listing.name)}</h2>${StatusBadge(request.status)}</div>
         <p class="small muted">${escapeHtml(request.pickupDate)} → ${escapeHtml(request.returnDate)} · ${request.days} day${request.days === 1 ? "" : "s"}</p>
-        <p class="small">Rental ${money(request.rentalFee)} · service ${money(request.serviceFee)} · deposit ${money(request.depositAmount)} (simulated hold on approval)</p>
+        <p class="small">Rental fee ${money(request.rentalFee)} · service fee ${money(request.serviceFee)} · security deposit ${money(request.depositAmount)} (not processed)</p>
         ${request.declineReason ? `<p class="small muted">${escapeHtml(request.declineReason)}</p>` : ""}
         ${request.bookingId ? `<a class="btn ghost" href="#/booking/${encodeURIComponent(request.bookingId)}">View booking</a>` : ""}
       </article>`;
@@ -53,7 +53,7 @@ export function MyBookings({ state }) {
           <div><span>Time remaining</span><strong class="countdown" data-countdown="${escapeHtml(due)}">Calculating…</strong></div>
         </div>` : ""}
         ${availability ? `<p class="small">Next available: ${displayDate(availability.availableDate)}</p>` : ""}
-        <p class="small">Rental ${money(booking.rentalFee)} · deposit ${money(booking.depositAmount)} (${escapeHtml(booking.depositStatus)})</p>
+        <p class="small">Rental fee ${money(booking.rentalFee)} · service fee ${money(booking.serviceFee)} · security deposit ${money(booking.depositAmount)} (${escapeHtml(depositStatusLabel(booking.depositStatus))})</p>
         <div class="actions"><a class="btn teal" href="#/${routeForBooking(booking)}">${actionLabel}</a>
         ${booking.status === "active" ? `<a class="btn primary" href="#/return/${encodeURIComponent(booking.id)}">Return item</a>` : ""}</div>
       </article>`;

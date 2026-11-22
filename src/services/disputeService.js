@@ -18,7 +18,7 @@ export function openDispute(state, booking, category, description, evidence = []
       pickupChecklist: booking.pickupChecks || {},
       returnChecklist: booking.returnChecks || {},
       depositAmount: booking.depositAmount,
-      depositStatus: booking.depositAmount ? "Held pending review" : "No deposit",
+      depositStatus: booking.depositAmount ? "Pending review" : "No deposit",
       status: "Open",
       resolution: "",
       createdAt: new Date().toISOString()
@@ -46,10 +46,10 @@ export function resolveDispute(state, disputeId, outcome) {
 
   dispute.status = "Resolved";
   dispute.resolution = outcome === "release"
-    ? "Resolved — simulated deposit release"
-    : "Resolved — deposit marked withheld after review";
+    ? "Resolved — release decision recorded"
+    : "Resolved — withholding decision recorded";
   dispute.depositStatus = !dispute.depositAmount ? "No deposit"
-    : outcome === "release" ? "Released (simulated)" : "Withheld after review (simulated)";
+    : outcome === "release" ? "Release decision recorded; not processed" : "Withholding decision recorded; not processed";
   booking.status = "done";
   booking.settledAt = new Date().toISOString();
   setDepositStatus(state, booking, dispute.depositStatus);
@@ -62,14 +62,14 @@ export function resolveDispute(state, disputeId, outcome) {
       const rentalFee = transaction.finalRentalFee ?? transaction.rentalFee;
       const commission = transaction.finalServiceFee ?? transaction.serviceFee;
       transaction.ownerPayoutAmount = Math.max(0, Math.round((rentalFee - commission) * 100) / 100);
-      transaction.ownerPayoutStatus = "Paid to owner's bank after dispute resolution (simulated)";
+      transaction.ownerPayoutStatus = "Not processed";
       transaction.platformCommission = commission;
     } else {
       transaction.ownerPayoutAmount = 0;
-      transaction.ownerPayoutStatus = "Held pending dispute resolution (simulated)";
+      transaction.ownerPayoutStatus = "Pending dispute review";
       transaction.platformCommission = transaction.finalServiceFee ?? transaction.serviceFee;
     }
-    transaction.paymentStatus = "Simulated dispute resolution (no actual transfer)";
+    transaction.paymentStatus = "Not processed";
   }
   return dispute;
 }

@@ -1,7 +1,7 @@
 export function Register() {
   return `<section class="card auth-card">
     <p class="eyebrow">Join your campus community</p><h1>Create an account</h1>
-    <div class="notice">This prototype simulates account access only. Do not enter a password you use elsewhere.</div>
+    <div class="notice">Choose a strong password that you do not use on other sites. Your account details are saved in this browser.</div>
     <form data-form="register" novalidate>
       <div class="field"><label for="register-name">Full name</label><input id="register-name" name="name" autocomplete="name" maxlength="80" required></div>
       <div class="field"><label for="register-email">Email</label><input id="register-email" name="email" type="email" autocomplete="email" required></div>

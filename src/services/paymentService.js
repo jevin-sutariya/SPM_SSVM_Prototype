@@ -21,10 +21,10 @@ export function createTransaction(state, booking, listing) {
     rentalFee: booking.rentalFee,
     serviceFee: booking.serviceFee,
     depositAmount: booking.depositAmount,
-    paymentStatus: "Simulated charge recorded",
-    depositStatus: booking.depositAmount ? "Held (simulated)" : "No deposit",
-    rentalChargeStatus: "Pending pickup confirmation",
-    depositHoldStatus: booking.depositAmount ? "Hold pending pickup confirmation" : "No deposit",
+    paymentStatus: "Not processed",
+    depositStatus: booking.depositAmount ? "Not processed" : "No deposit",
+    rentalChargeStatus: "Not processed",
+    depositHoldStatus: booking.depositAmount ? "Not processed" : "No deposit",
     finalRentalFee: booking.rentalFee,
     finalServiceFee: booking.serviceFee,
     rentalRefund: 0,
@@ -74,7 +74,7 @@ export function settleCleanReturn(state, booking, returnedAt = new Date()) {
   booking.settlement = settlement;
   booking.status = "done";
   booking.settledAt = settlement.returnedAt;
-  setDepositStatus(state, booking, booking.depositAmount ? "Released (simulated)" : "No deposit");
+  setDepositStatus(state, booking, booking.depositAmount ? "Not processed" : "No deposit");
 
   const transaction = state.transactions.find((entry) => entry.bookingId === booking.id);
   if (transaction) {
@@ -86,18 +86,13 @@ export function settleCleanReturn(state, booking, returnedAt = new Date()) {
       lateFee: settlement.lateFee,
       lateDays: settlement.lateDays,
       depositRefund: booking.depositAmount,
-      depositReleaseStatus: booking.depositAmount ? "Released (simulated)" : "No deposit",
+      depositReleaseStatus: booking.depositAmount ? "Not processed" : "No deposit",
       ownerPayoutAmount: Math.max(0, Math.round((settlement.finalRentalFee - settlement.finalServiceFee) * 100) / 100),
-      ownerPayoutStatus: "Paid to owner's bank (simulated)",
+      ownerPayoutStatus: "Not processed",
       platformCommission: settlement.finalServiceFee,
       returnedAt: settlement.returnedAt
     });
-    const outcomes = [];
-    if (settlement.rentalRefund + settlement.serviceFeeRefund > 0) {
-      outcomes.push(`Early-return refund $${(settlement.rentalRefund + settlement.serviceFeeRefund).toFixed(2)} (simulated)`);
-    }
-    if (settlement.lateFee > 0) outcomes.push(`Late fee $${settlement.lateFee.toFixed(2)} (simulated)`);
-    transaction.paymentStatus = outcomes.join("; ") || "Simulated charge settled";
+    transaction.paymentStatus = "Not processed";
   }
   return settlement;
 }

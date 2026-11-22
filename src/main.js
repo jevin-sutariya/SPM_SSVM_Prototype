@@ -35,16 +35,6 @@ import {
 import { deleteListing, saveListing, searchListings, toggleListing } from "./services/listingService.js";
 import { serviceFee, settleCleanReturn } from "./services/paymentService.js";
 import { openDispute, resolveDispute, reviewDispute } from "./services/disputeService.js";
-import {
-  setAutomaticVerification,
-  startManualVerification,
-  completeManualVerification,
-  sendEmailVerification,
-  completeEmailVerification,
-  completeGovernmentIdStep,
-  completeSelfieStep,
-  resetVerificationDemo
-} from "./services/verificationService.js";
 import { collectImages, readImage } from "./utils/validation.js";
 import { getOfflineQueue, queueOfflineChecklist, syncOfflineQueue } from "./services/offlineSyncService.js";
 import { applyPickupPayment } from "./services/transactionService.js";
@@ -68,10 +58,10 @@ const ui = {
   showDeleted: false
 };
 let state;
-const PROTOTYPE_OFFLINE_KEY = "borrowit-v11:prototype-offline";
+const OFFLINE_CHECKLIST_KEY = "borrowit-v11:offline-checklists";
 
-function isPrototypeOffline() {
-  return sessionStorage.getItem(PROTOTYPE_OFFLINE_KEY) === "true";
+function isOfflineChecklistEnabled() {
+  return sessionStorage.getItem(OFFLINE_CHECKLIST_KEY) === "true";
 }
 
 function routeFromHash() {
@@ -117,7 +107,7 @@ function renderPage(route) {
     case "return": return Return({ state, bookingId: route.id });
     case "transactions": return TransactionHistory({ state });
     case "receipt": return Receipt({ state, transactionId: route.id });
-    case "profile": return Profile({ user, prototypeOffline: isPrototypeOffline() });
+    case "profile": return Profile({ user, offlineChecklistEnabled: isOfflineChecklistEnabled() });
     case "disputes": return Disputes({ state });
     case "dispute-form": return DisputeForm({ state, bookingId: route.id });
     case "support": return Support({ state });
@@ -131,7 +121,7 @@ function render() {
   const content = renderPage(route);
   app.innerHTML = `${Navbar({ state, route: route.name })}
     <main class="main" id="main-content">${content}</main>
-    <footer class="footer-note">BorrowIT is a campus prototype. Identity, payment, and deposit workflows are simulations only.</footer>`;
+    <footer class="footer-note">BorrowIT · Campus sharing community</footer>`;
   updateConnectivityStatus();
   document.title = `${route.name === "detail" ? "Item details" : route.name.replaceAll("-", " ")} · BorrowIT`;
   updateCountdown();
@@ -181,10 +171,11 @@ function updateRequestEstimate() {
   const days = dayCount(pickupDate, returnDate);
   const rental = mode === "rent" ? Number(listing.price) * days : 0;
   const fee = serviceFee(rental);
-  target.innerHTML = `<div class="summary-row"><span>Rental (${days} day${days === 1 ? "" : "s"})</span><strong>${money(rental)}</strong></div>
-    <div class="summary-row"><span>Service fee (simulated)</span><strong>${money(fee)}</strong></div>
-    <div class="summary-row"><span>Refundable deposit (held on approval)</span><strong class="held">${listing.deposit ? money(listing.deposit) : "None"}</strong></div>
-    <div class="summary-row total"><span>Simulated charge total</span><strong>${money(rental + fee)}</strong></div>`;
+  target.innerHTML = `<div class="summary-row"><span>Rental fee · ${days} day${days === 1 ? "" : "s"}</span><strong>${money(rental)}</strong></div>
+    <div class="summary-row"><span>Service fee</span><strong>${money(fee)}</strong></div>
+    <div class="summary-row"><span>Security deposit · not processed</span><strong class="held">${listing.deposit ? money(listing.deposit) : "None"}</strong></div>
+    <div class="summary-row total"><span>Estimated total amount</span><strong>${money(rental + fee)}</strong></div>
+    <p class="small muted">Payment processing is unavailable. These amounts are estimates only.</p>`;
 }
 
 async function submitForm(form) {
@@ -215,7 +206,7 @@ async function submitForm(form) {
       });
       saveState(state);
       navigate("verify");
-      showToast(`Account created for ${user.name}. Complete simulated verification.`);
+      showToast(`Welcome to BorrowIT, ${user.name}.`);
       return;
     }
 
@@ -223,7 +214,7 @@ async function submitForm(form) {
       await resetPassword(state, value("email"), value("password"));
       saveState(state);
       navigate("login");
-      showToast("Demo password updated. Sign in with the new password you just chose.");
+      showToast("Password updated. Sign in with your new password.");
       return;
     }
 
@@ -236,7 +227,7 @@ async function submitForm(form) {
       });
       saveState(state);
       navigate("bookings");
-      showToast(`Request sent · ${request.days} day${request.days === 1 ? "" : "s"} · ${money(request.rentalFee + request.serviceFee)} simulated charge`);
+      showToast("Request submitted. Awaiting owner approval.");
       return;
     }
 
@@ -273,7 +264,7 @@ async function submitForm(form) {
         throw new Error("Booking not found or you do not have access.");
       }
       const exchangeResult = confirmExchange(booking, form.dataset.phase, state.currentUserId, value("code"));
-      if (!navigator.onLine || isPrototypeOffline()) {
+      if (!navigator.onLine || isOfflineChecklistEnabled()) {
         queueOfflineChecklist({
           bookingId: booking.id,
           phase: form.dataset.phase,
@@ -304,7 +295,7 @@ async function submitForm(form) {
         pickupNotes: value("pickupNotes"),
         returnNotes: value("returnNotes")
       });
-      if (!navigator.onLine || isPrototypeOffline()) {
+      if (!navigator.onLine || isOfflineChecklistEnabled()) {
         queueOfflineChecklist({
           bookingId: booking.id,
           phase,
@@ -320,7 +311,7 @@ async function submitForm(form) {
         openDispute(state, booking, category, value("returnNotes") || "Owner reported a condition issue at return.", evidence);
         saveState(state);
         navigate(`booking/${encodeURIComponent(booking.id)}`);
-        showToast("Dispute opened. Deposit remains held pending review.");
+        showToast("Dispute opened and pending review. No funds are held.");
         return;
       }
       if (phase === "return" && result.bothConfirmed) {
@@ -330,17 +321,13 @@ async function submitForm(form) {
         if (openDispute) {
           saveState(state);
           navigate(`booking/${encodeURIComponent(booking.id)}`);
-          showToast("Return checklist confirmed. The dispute remains open and the deposit stays held.");
+          showToast("Return checklist confirmed. The dispute remains open; no funds are held.");
           return;
         }
-        const settlement = settleCleanReturn(state, booking);
+        settleCleanReturn(state, booking);
         saveState(state);
         navigate(`booking/${encodeURIComponent(booking.id)}`);
-        const outcomes = [];
-        if (settlement.daysRefunded) outcomes.push(`${settlement.daysRefunded} unused rental day${settlement.daysRefunded === 1 ? "" : "s"} refunded`);
-        if (settlement.lateFee) outcomes.push(`${money(settlement.lateFee)} late fee`);
-        outcomes.push(`deposit ${booking.depositAmount ? "released" : "not required"}`);
-        showToast(`Return complete: ${outcomes.join(" · ")} (simulated only).`);
+        showToast("Return confirmed. Estimated adjustments are available in transaction details.");
         return;
       }
       saveState(state);
@@ -363,27 +350,9 @@ async function submitForm(form) {
       const dispute = openDispute(state, booking, value("category"), value("description"), evidence);
       saveState(state);
       navigate(`booking/${encodeURIComponent(booking.id)}`);
-      showToast(`Dispute ${dispute.id} opened. Deposit held pending review.`);
+      showToast(`Dispute ${dispute.id} opened and pending review. No funds are held.`);
     }
 
-    if (formType === "verify-government-id") {
-      if (!data.get("governmentId") || !form.elements.governmentId.files.length) throw new Error("Choose a demo government-ID preview.");
-      if (!data.get("simulationConsent")) throw new Error("Confirm that this is a prototype submission.");
-      completeGovernmentIdStep(state.users.find((user) => user.id === state.currentUserId));
-      saveState(state);
-      render();
-      showToast("Demo ID preview submitted. Continue to the selfie step.");
-      return;
-    }
-
-    if (formType === "verify-selfie") {
-      if (!form.elements.selfie.files.length) throw new Error("Choose a demo selfie preview.");
-      if (!data.get("simulationConsent")) throw new Error("Confirm that this is a prototype submission.");
-      completeSelfieStep(state.users.find((user) => user.id === state.currentUserId));
-      saveState(state);
-      render();
-      showToast("Demo selfie submitted. Final manual review is ready.");
-    }
   } catch (error) {
     setFormError(form, error.message);
   } finally {
@@ -457,7 +426,7 @@ function handleClick(event) {
       render();
       showToast(result.conflict
         ? `Request declined: ${result.request.declineReason}`
-        : "Request approved. Overlapping requests declined; payment remains simulated.");
+        : "Request approved. Booking confirmed; payment status remains not processed.");
     } catch (error) { showToast(error.message); }
   } else if (action === "decline-request") {
     const reason = window.prompt("Optional reason for declining this request:", "");
@@ -482,58 +451,15 @@ function handleClick(event) {
       saveState(state);
       navigate(`return/${encodeURIComponent(id)}`);
     } catch (error) { showToast(error.message); }
-  } else if (action === "verify-auto") {
-    setAutomaticVerification(state.users.find((user) => user.id === state.currentUserId));
-    saveAndRender("Demo verification complete.");
-  } else if (action === "verify-email-send") {
-    const user = state.users.find((item) => item.id === state.currentUserId);
-    sendEmailVerification(user);
-    saveState(state);
-    render();
-    let remaining = 5;
-    const countdown = window.setInterval(() => {
-      const target = document.querySelector("[data-email-countdown]");
-      if (!target) {
-        window.clearInterval(countdown);
-        return;
-      }
-      remaining -= 1;
-      target.textContent = String(Math.max(0, remaining));
-    }, 1000);
-    window.setTimeout(() => {
-      window.clearInterval(countdown);
-      const currentUser = state.users.find((item) => item.id === state.currentUserId);
-      if (currentUser && currentUser.verificationSteps?.emailSent) {
-        completeEmailVerification(currentUser);
-        saveState(state);
-        if (location.hash === "#/verify") render();
-        showToast("Demo email automatically verified.");
-      }
-    }, 5000);
-  } else if (action === "verify-email") {
-    const user = state.users.find((item) => item.id === state.currentUserId);
-    completeEmailVerification(user);
-    saveAndRender("Demo email verified.");
-  } else if (action === "verify-manual") {
-    startManualVerification(state.users.find((user) => user.id === state.currentUserId));
-    saveAndRender("Manual demo verification is pending.");
-  } else if (action === "verify-approve") {
-    try {
-      completeManualVerification(state.users.find((user) => user.id === state.currentUserId));
-      saveAndRender("Manual demo verification completed.");
-    } catch (error) { showToast(error.message); }
-  } else if (action === "verify-reset") {
-    resetVerificationDemo(state.users.find((user) => user.id === state.currentUserId));
-    saveAndRender("Verification demo reset.");
-  } else if (action === "toggle-prototype-offline") {
-    const nextOffline = !isPrototypeOffline();
-    if (nextOffline) sessionStorage.setItem(PROTOTYPE_OFFLINE_KEY, "true");
-    else sessionStorage.removeItem(PROTOTYPE_OFFLINE_KEY);
+  } else if (action === "toggle-offline-checklist") {
+    const nextOffline = !isOfflineChecklistEnabled();
+    if (nextOffline) sessionStorage.setItem(OFFLINE_CHECKLIST_KEY, "true");
+    else sessionStorage.removeItem(OFFLINE_CHECKLIST_KEY);
     if (!nextOffline) {
       const result = syncOfflineQueue(false);
-      if (result.synced) showToast(`${result.synced} offline checklist change${result.synced === 1 ? "" : "s"} synchronized.`);
+      if (result.synced) showToast(`${result.synced} checklist change${result.synced === 1 ? "" : "s"} are available in this browser.`);
     }
-    saveAndRender(nextOffline ? "Prototype offline mode enabled." : "Prototype is back online.");
+    saveAndRender(nextOffline ? "Offline checklist support enabled." : "Online mode resumed. Changes remain saved in this browser.");
   } else if (action === "dispute-review") {
     try {
       const dispute = state.disputes.find((item) => item.id === id);
@@ -542,10 +468,10 @@ function handleClick(event) {
     } catch (error) { showToast(error.message); }
   } else if (action === "resolve-dispute") {
     const outcome = button.dataset.outcome;
-    if (!window.confirm(`Resolve this dispute and ${outcome === "release" ? "release" : "mark as withheld"} the deposit?`)) return;
+    if (!window.confirm(`Record a ${outcome === "release" ? "release" : "withholding"} decision for this deposit? No funds will move.`)) return;
     try {
       resolveDispute(state, id, outcome);
-      saveAndRender("Dispute resolved in the demo. No payment or refund occurred.");
+      saveAndRender("Decision recorded. No funds have been transferred or refunded.");
     } catch (error) { showToast(error.message); }
   }
 }
@@ -585,19 +511,7 @@ function handleChange(event) {
   if (target.matches('[type="file"]')) {
     previewImages(target);
     const form = target.closest("form");
-    if (form?.dataset.form?.startsWith("verify-")) {
-      const button = form.querySelector("button");
-      button.disabled = !(target.files.length && form.elements.simulationConsent?.checked);
-    }
     return;
-  }
-  if (target.matches('input[name="simulationConsent"]')) {
-    const form = target.closest("form");
-    if (form?.dataset.form?.startsWith("verify-")) {
-      const fileInput = form.querySelector('input[type="file"]');
-      const button = form.querySelector("button");
-      button.disabled = !(fileInput?.files.length && target.checked);
-    }
   }
   if (target.matches('[data-filter="category"]')) {
     ui.category = target.value;
@@ -648,7 +562,7 @@ function handleInput(event) {
 
 function updateConnectivityStatus() {
   const pending = getOfflineQueue().filter((entry) => !entry.synced).length;
-  const offline = !navigator.onLine || isPrototypeOffline();
+  const offline = !navigator.onLine || isOfflineChecklistEnabled();
   let indicator = document.getElementById("offline-status");
   if (!offline) {
     if (pending) syncOfflineQueue(false);
@@ -663,8 +577,8 @@ function updateConnectivityStatus() {
   }
   indicator.className = "offline-status offline";
   indicator.textContent = pending
-    ? `Offline · ${pending} checklist change${pending === 1 ? "" : "s"} queued`
-    : "Offline · checklist changes will be queued";
+    ? `Offline · ${pending} checklist change${pending === 1 ? "" : "s"} saved locally`
+    : "Offline · checklist changes will be saved locally";
 }
 
 async function initialize() {
@@ -688,7 +602,7 @@ async function initialize() {
     });
     window.addEventListener("online", () => {
       updateConnectivityStatus();
-      showToast("Back online. Offline checklist changes synchronized.");
+      showToast("You are back online. Checklist changes remain saved in this browser.");
     });
     if ("serviceWorker" in navigator) {
       navigator.serviceWorker.register("./service-worker.js").catch((error) => {
@@ -699,7 +613,7 @@ async function initialize() {
     window.addEventListener("storage", (event) => {
       if (event.key !== STORE_KEY) return;
       if (!event.newValue) {
-        showToast("Shared demo data was removed in another tab. Reload to start a fresh demo.");
+        showToast("BorrowIT data was removed in another tab. Reload to continue.");
         return;
       }
       try {

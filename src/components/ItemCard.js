@@ -1,6 +1,6 @@
 import { getListingAvailability } from "../services/listingService.js";
 import { displayDate } from "../utils/dateUtils.js";
-import { escapeHtml, isVerified, modeLabel, money } from "../utils/html.js";
+import { escapeHtml, modeLabel, money } from "../utils/html.js";
 import { StatusBadge } from "./StatusBadge.js";
 
 export function ItemCard(state, listing) {
@@ -18,8 +18,8 @@ export function ItemCard(state, listing) {
       <div class="item-title-row"><h2 class="item-title">${escapeHtml(listing.name)}</h2><span class="price">${price}</span></div>
       <div class="meta-row"><span>${escapeHtml(listing.category)}</span><span>${escapeHtml(listing.pickup || "Campus pickup")}</span></div>
       <p class="small">${escapeHtml(listing.description)}</p>
-      <div class="meta-row"><span>${modeLabel(listing.mode)}</span><span>${listing.deposit ? `Refundable deposit: ${money(listing.deposit)}` : "No deposit"}</span></div>
-      <div class="meta-row">${owner && isVerified(owner) ? '<span class="badge">✓ Verified owner</span>' : ""}<span>Value: ${money(listing.value)}</span></div>
+      <div class="meta-row"><span>${modeLabel(listing.mode)}</span><span>${listing.deposit ? `Security deposit: ${money(listing.deposit)}` : "No deposit"}</span></div>
+      <div class="meta-row"><span>${owner ? "Campus member" : ""}</span><span>Declared value: ${money(listing.value)}</span></div>
       ${isPaused
         ? `<div class="notice warn">Not available · Owner has paused this listing</div>`
         : availability

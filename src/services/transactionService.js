@@ -7,12 +7,10 @@ export function setDepositStatus(state, booking, status) {
 export function applyPickupPayment(state, booking) {
   const transaction = state.transactions.find((entry) => entry.bookingId === booking.id);
   if (!transaction) return;
-  transaction.rentalChargeStatus = "Charged (simulated)";
-  transaction.depositHoldStatus = booking.depositAmount ? "Deposit held (simulated)" : "No deposit";
-  transaction.paymentStatus = booking.rentalFee > 0
-    ? `Rental charged ${booking.rentalFee.toFixed(2)} (simulated); deposit ${booking.depositAmount ? "held" : "not required"} (simulated)`
-    : `Free borrowing; deposit ${booking.depositAmount ? "held" : "not required"} (simulated)`;
-  transaction.depositStatus = booking.depositAmount ? "Held (simulated)" : "No deposit";
+  transaction.rentalChargeStatus = "Not processed";
+  transaction.depositHoldStatus = booking.depositAmount ? "Not processed" : "No deposit";
+  transaction.paymentStatus = "Not processed";
+  transaction.depositStatus = booking.depositAmount ? "Not processed" : "No deposit";
   booking.depositStatus = transaction.depositStatus;
 }
 

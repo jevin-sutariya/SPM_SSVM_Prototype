@@ -54,7 +54,7 @@ export async function register(state, { name, email, password }) {
 
 export async function resetPassword(state, email, password) {
   const user = state.users.find((account) => account.email.toLowerCase() === email.toLowerCase());
-  if (!user) throw new Error("No demo account was found for that email.");
+  if (!user) throw new Error("No account was found for that email.");
   if (!validPassword(password)) throw new Error("Use at least 8 characters with at least one letter and one number.");
   Object.assign(user, await hashPassword(password));
   user.passwordChanged = true;

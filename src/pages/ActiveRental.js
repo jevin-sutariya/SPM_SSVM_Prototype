@@ -26,10 +26,10 @@ export function ActiveRental({ state, bookingId }) {
         <div class="summary-row total"><span>Time remaining</span><strong class="countdown" data-countdown="${escapeHtml(due)}">Calculating…</strong></div>
       </div>
       <div class="summary">
-        <div class="summary-row"><span>Booked rental fee</span><strong>${money(booking.rentalFee)}</strong></div>
-        <div class="summary-row"><span>Deposit</span><strong class="held">${money(booking.depositAmount)} · ${escapeHtml(booking.depositStatus)}</strong></div>
+        <div class="summary-row"><span>Estimated rental fee</span><strong>${money(booking.rentalFee)}</strong></div>
+        <div class="summary-row"><span>Security deposit</span><strong class="held">${money(booking.depositAmount)} · Not processed</strong></div>
       </div>
-      <div class="notice">Early return: at least one 24-hour rental day is charged; unused full rental days are refunded after both return checklists are confirmed. Late returns are charged at 1.5× the daily rental price per started 24-hour late day (${money(lateFeePerDay)}/day for this booking). Free borrowing has no rental-based late charge. Deposit release follows return checklist confirmation unless a dispute is opened. All settlement is simulated.</div>
+      <div class="notice">Early returns may reduce the estimated rental fee for unused full days. The estimated late fee is ${money(lateFeePerDay)} per started 24-hour period after the due time. These amounts are informational only; BorrowIT does not process charges, refunds, payouts, or deposit authorizations.</div>
       ${booking.status === "active" ? `<button class="btn primary" data-action="start-return" data-id="${escapeHtml(booking.id)}">Return item</button>` : `<a class="btn teal" href="#/return/${encodeURIComponent(booking.id)}">Continue return</a>`}
       <p class="small muted">You are acting as the ${role} for this booking.</p>
     </section>`;
