@@ -20,7 +20,6 @@ class PostgresDatabase:
             from psycopg.rows import dict_row
         except ImportError as error:
             raise RuntimeError("Install requirements.txt to use PostgreSQL.") from error
-        from config import settings
         from server import normalize_payment_records, now_iso, seed_state
 
         self._psycopg = psycopg
@@ -28,7 +27,15 @@ class PostgresDatabase:
         self._normalize_payment_records = normalize_payment_records
         self._now_iso = now_iso
         self._seed_state = seed_state
-        self.conn = psycopg.connect(url, row_factory=dict_row)
+        try:
+            self.conn = psycopg.connect(url, row_factory=dict_row)
+        except psycopg.OperationalError as error:
+            raise RuntimeError(
+                "Could not connect to PostgreSQL. Check DATABASE_URL in local .env or "
+                "Streamlit Secrets: use the real provider hostname, database name, "
+                "username, password, and sslmode=require. The configured database was "
+                "not replaced with SQLite."
+            ) from error
         self.lock = threading.RLock()
         with self.conn.cursor() as cursor:
             cursor.execute("""CREATE TABLE IF NOT EXISTS app_state (

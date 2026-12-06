@@ -50,9 +50,11 @@ Example Streamlit secrets:
 ```toml
 APP_ENV = "streamlit"
 DATABASE_TYPE = "postgres"
-DATABASE_URL = "postgresql://user:password@host/database?sslmode=require"
+# Paste the complete connection string from your hosted PostgreSQL provider.
+# Do not leave placeholder values such as host, user, password, or database.
+DATABASE_URL = "postgresql://REAL_USER:REAL_PASSWORD@REAL_PROVIDER_HOST/REAL_DATABASE?sslmode=require"
 API_BASE_URL = ""
-APP_BASE_URL = "https://your-app.streamlit.app"
+APP_BASE_URL = "https://spmssvmprototype-h7h2rzwupwbycvuhnl9qm5.streamlit.app/"
 STORAGE_PATH = "data/uploads"
 NOTIFICATION_SCHEDULER_ENABLED = "false"
 STRIPE_SECRET_KEY = ""
@@ -62,10 +64,15 @@ EMAIL_HOST = ""
 EMAIL_PORT = "587"
 EMAIL_USERNAME = ""
 EMAIL_PASSWORD = ""
-EMAIL_FROM = "BorrowIT <no-reply@example.com>"
+EMAIL_FROM = "iamjevinsutariya08@gmail.com"
 ```
 
-The application reads environment variables first and then Streamlit secrets. Credentials are never hardcoded. Payment, identity, email, and private evidence storage still require a real provider configuration before production use.
+The application reads process environment variables first, then Streamlit Secrets,
+then a local `.env` file. Streamlit Secrets should contain the real connection
+string, not the example above. The loader rejects placeholder hosts and refuses
+to initialize hosted deployments with SQLite. Credentials are never hardcoded.
+Payment, identity, email, and private evidence storage still require a real
+provider configuration before production use.
 
 ## Offline handover synchronization
 

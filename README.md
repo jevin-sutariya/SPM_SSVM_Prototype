@@ -65,6 +65,15 @@ Database and configuration:
 - Set `IDENTITY_PROVIDER` and `IDENTITY_PROVIDER_API_KEY` for a hosted identity verification provider.
 - Set an email/recovery-provider environment configuration before enabling password reset.
 
+For Streamlit Community Cloud, add `APP_ENV = "streamlit"`,
+`DATABASE_TYPE = "postgres"`, and the complete provider-issued
+`DATABASE_URL` under **App settings → Secrets**. Replace the username,
+password, host, and database name with real values; do not paste the example
+URL containing `host`. Include `?sslmode=require` when required by the provider.
+Hosted mode rejects SQLite and placeholder PostgreSQL credentials instead of
+silently switching databases. Local development loads `.env` after process
+environment variables and supports either SQLite or a reachable PostgreSQL URL.
+
 ## External provider setup
 
 The application does not claim that payment, identity, payout, refund, deposit,
