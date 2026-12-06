@@ -389,11 +389,15 @@ async function submitForm(form, submitter) {
     }
 
     if (formType === "send-message") {
+      const recipientId = value("recipientId");
+      const listingId = value("listingId");
+      if (!recipientId) throw new Error("Select a recipient from the search suggestions.");
+      if (!listingId) throw new Error("Select an eligible listing from the listing suggestions.");
       const response = await fetch("/api/messages", {
         method: "POST", credentials: "same-origin",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          listingId: value("listingId"), recipientId: value("recipientId"), body: value("body")
+          listingId, recipientId, body: value("body")
         })
       });
       const result = await response.json();
@@ -654,6 +658,11 @@ function handleClick(event) {
       form.dataset.form = "identity-draft";
       submitForm(form, button).finally(() => { form.dataset.form = "identity-submit"; });
     }
+  } else if (action === "choose-listing") {
+    const listingInput = document.getElementById("message-listing-search");
+    const listingIdInput = document.getElementById("message-listing-id");
+    if (listingInput) listingInput.value = button.dataset.listingName || "";
+    if (listingIdInput) listingIdInput.value = button.dataset.listingChoice || "";
   } else if (action === "open-conversation") {
     const partner = state.users.find((user) => user.id === button.dataset.partner);
     const partnerId = button.dataset.partner;
@@ -1004,14 +1013,106 @@ function handleInput(event) {
     });
   } else if (target.matches("#message-recipient-search")) {
     const query = target.value.trim().toLowerCase();
-    const user = state.users.find((item) =>
+    const matches = state.users.filter((item) =>
       item.id !== state.currentUserId &&
-      (item.email.toLowerCase() === query || item.name.toLowerCase() === query)
+      [item.name, item.username, item.email]
+        .filter(Boolean)
+        .some((value) => String(value).toLowerCase().includes(query))
     );
-    if (user) {
-      const recipient = document.getElementById("message-recipient");
-      if (recipient) recipient.value = user.id;
+    const exact = state.users.find((item) =>
+      item.id !== state.currentUserId &&
+      [item.name, item.username, item.email].filter(Boolean).some((value) =>
+        String(value).toLowerCase() === query
+      )
+    );
+    const recipientId = document.getElementById("message-recipient-id");
+    const selected = exact || (matches.length === 1 ? matches[0] : null);
+    if (recipientId) recipientId.value = selected?.id || "";
+    fetch("/api/message-candidates", { credentials: "same-origin", cache: "no-store" })
+      .then((response) => response.ok ? response.json() : { recipients: [] })
+      .then((payload) => {
+        const candidate = (payload.recipients || []).find((item) =>
+          [item.name, item.username, item.email].filter(Boolean).some((value) =>
+            String(value).toLowerCase() === query ||
+            String(value).toLowerCase().includes(query)
+          )
+        );
+        if (!candidate) return;
+        const recipientIdInput = document.getElementById("message-recipient-id");
+        if (recipientIdInput) recipientIdInput.value = candidate.id;
+        const listingInput = document.getElementById("message-listing-search");
+        const listingIdInput = document.getElementById("message-listing-id");
+        const listingOptions = document.getElementById("listing-options");
+        const preview = document.querySelector("[data-listing-choice-preview]");
+        if (listingInput) listingInput.value = "";
+        if (listingIdInput) listingIdInput.value = "";
+        if (listingOptions) {
+          listingOptions.innerHTML = (candidate.listings || []).map((listing) =>
+            `<option value="${escapeHtml(listing.name)}" data-listing-id="${escapeHtml(listing.id)}">${escapeHtml(listing.name)}</option>`
+          ).join("");
+        }
+        if (preview) {
+          preview.innerHTML = (candidate.listings || []).length
+            ? candidate.listings.map((listing) => `
+              <button type="button" class="listing-choice" data-action="choose-listing" data-listing-choice="${escapeHtml(listing.id)}" data-listing-name="${escapeHtml(listing.name)}">
+                ${listing.image ? `<img src="${escapeHtml(listing.image)}" alt="">` : '<span class="listing-choice-placeholder" aria-hidden="true">⌂</span>'}
+                <span>${escapeHtml(listing.name)}</span>
+              </button>`).join("")
+            : '<div class="small muted">No eligible listings for this recipient.</div>';
+        }
+      })
+      .catch(() => {});
+
+    const listingInput = document.getElementById("message-listing-search");
+    const listingIdInput = document.getElementById("message-listing-id");
+    const listingOptions = document.getElementById("listing-options");
+    const preview = document.querySelector("[data-listing-choice-preview]");
+    if (listingInput) listingInput.value = "";
+    if (listingIdInput) listingIdInput.value = "";
+    if (!selected) {
+      if (listingOptions) listingOptions.replaceChildren();
+      if (preview) preview.innerHTML = "";
+    } else {
+      const eligible = state.listings.filter((listing) => {
+        if (listing.status !== "active") return false;
+        if (listing.ownerId === selected.id) return true;
+        if (listing.ownerId !== state.currentUserId) return false;
+        return state.requests.some((request) =>
+          request.listingId === listing.id && request.borrowerId === selected.id
+        ) || state.bookings.some((booking) =>
+          booking.listingId === listing.id && booking.borrowerId === selected.id
+        ) || (state.messages || []).some((message) =>
+          message.listingId === listing.id &&
+          ((message.senderId === state.currentUserId && message.recipientId === selected.id) ||
+           (message.senderId === selected.id && message.recipientId === state.currentUserId))
+        );
+      });
+      if (listingOptions) {
+        listingOptions.innerHTML = eligible.map((listing) =>
+          `<option value="${escapeHtml(listing.name)}" data-listing-id="${escapeHtml(listing.id)}">${escapeHtml(listing.name)}</option>`
+        ).join("");
+      }
+      if (preview) {
+        preview.innerHTML = eligible.length
+          ? eligible.map((listing) => {
+              const photo = listing.coverPhoto || listing.images?.[0] || listing.image;
+              return `<button type="button" class="listing-choice" data-action="choose-listing" data-listing-choice="${escapeHtml(listing.id)}" data-listing-name="${escapeHtml(listing.name)}">
+                ${photo ? `<img src="${escapeHtml(photo)}" alt="">` : '<span class="listing-choice-placeholder" aria-hidden="true">⌂</span>'}
+                <span>${escapeHtml(listing.name)}</span>
+              </button>`;
+            }).join("")
+          : '<div class="small muted">No eligible listings for this recipient.</div>';
+      }
     }
+  } else if (target.matches("#message-listing-search")) {
+    const query = target.value.trim().toLowerCase();
+    const listingIdInput = document.getElementById("message-listing-id");
+    const options = [...document.querySelectorAll('[data-listing-choice]')];
+    const selected = options.map((button) => ({
+      id: button.dataset.listingChoice,
+      name: button.dataset.listingName
+    })).find((listing) => listing.name.toLowerCase() === query);
+    if (listingIdInput) listingIdInput.value = selected?.id || "";
   } else
   if (target.matches("#listing-value")) {
     const itemValue = Number(target.value || 0);

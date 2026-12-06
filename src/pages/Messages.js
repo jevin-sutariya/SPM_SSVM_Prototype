@@ -36,10 +36,17 @@ export function Messages({ state }) {
     <section class="card new-message-card">
       <h2>Start a conversation</h2>
       <form data-form="send-message" novalidate>
-        <div class="field"><label for="message-recipient-search">Find recipient</label><input id="message-recipient-search" name="recipientSearch" placeholder="Name or email" list="recipient-options"></div>
-        <datalist id="recipient-options">${state.users.filter((user) => user.id !== state.currentUserId).map((user) => `<option value="${escapeHtml(user.email)}">${escapeHtml(user.name)}</option>`).join("")}</datalist>
-        <div class="field"><label for="message-recipient">Recipient user ID</label><input id="message-recipient" name="recipientId" required></div>
-        <div class="field"><label for="message-listing">Listing ID</label><input id="message-listing" name="listingId" required></div>
+        <div class="field"><label for="message-recipient-search">Find recipient</label><input id="message-recipient-search" name="recipientSearch" placeholder="Search name, username or email" list="recipient-options" autocomplete="off" required></div>
+        <datalist id="recipient-options">${state.users.filter((user) => user.id !== state.currentUserId).flatMap((user) => [
+          `<option value="${escapeHtml(user.name)}" data-user-id="${escapeHtml(user.id)}">${escapeHtml(user.name)} · ${escapeHtml(user.email)}</option>`,
+          `<option value="${escapeHtml(user.username || user.name)}" data-user-id="${escapeHtml(user.id)}">${escapeHtml(user.name)} · ${escapeHtml(user.username || user.name)}</option>`,
+          `<option value="${escapeHtml(user.email)}" data-user-id="${escapeHtml(user.id)}">${escapeHtml(user.name)} · ${escapeHtml(user.email)}</option>`
+        ]).join("")}</datalist>
+        <input type="hidden" name="recipientId" id="message-recipient-id">
+        <div class="field"><label for="message-listing-search">Listing item name</label><input id="message-listing-search" name="listingName" placeholder="Search an eligible listing" list="listing-options" autocomplete="off" required></div>
+        <datalist id="listing-options"></datalist>
+        <input type="hidden" name="listingId" id="message-listing-id">
+        <div class="listing-choice-preview" data-listing-choice-preview></div>
         <div class="field"><label for="message-body">Message</label><textarea id="message-body" name="body" maxlength="2000" required></textarea></div>
         <div class="error-text" data-error role="alert"></div>
         <button class="btn teal">Send message</button>

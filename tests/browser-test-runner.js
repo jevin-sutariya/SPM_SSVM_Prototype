@@ -34,6 +34,7 @@ import { BookingDetails } from "../src/pages/BookingDetails.js";
 import { ItemDetails } from "../src/pages/ItemDetails.js?qa=1";
 import { MyListings } from "../src/pages/MyListings.js?qa=1";
 import { PasswordReset } from "../src/pages/PasswordReset.js?qa=2";
+import { Messages } from "../src/pages/Messages.js";
 import { Support } from "../src/pages/Disputes.js?qa=2";
 import { ConditionChecklist } from "../src/components/Checklist.js?qa=2";
 import { CHECKLIST_LABELS } from "../src/utils/constants.js";

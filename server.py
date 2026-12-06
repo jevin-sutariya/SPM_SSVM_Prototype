@@ -582,6 +582,58 @@ class BorrowITHandler(SimpleHTTPRequestHandler):
             if not user:
                 return self.send_json(401, {"error": "Sign in required."})
             return self.send_json(200, {"messages": [row for row in state.setdefault("messages", []) if user_id in (row["senderId"], row["recipientId"])]})
+        if path == "/api/message-candidates":
+            user_id, user, state = self.current_user()
+            if not user:
+                return self.send_json(401, {"error": "Sign in required."})
+            recipients = []
+            for candidate in state["users"]:
+                if candidate["id"] == user_id:
+                    continue
+                eligible = []
+                for listing in state["listings"]:
+                    if listing.get("status") != "active":
+                        continue
+                    if listing.get("ownerId") == candidate["id"]:
+                        eligible.append(listing)
+                        continue
+                    if listing.get("ownerId") != user_id:
+                        continue
+                    involved = any(
+                        request.get("listingId") == listing["id"] and request.get("borrowerId") == candidate["id"]
+                        for request in state.setdefault("requests", [])
+                    ) or any(
+                        booking.get("listingId") == listing["id"] and booking.get("borrowerId") == candidate["id"]
+                        for booking in state.setdefault("bookings", [])
+                    ) or any(
+                        message.get("listingId") == listing["id"] and (
+                            (message.get("senderId") == user_id and message.get("recipientId") == candidate["id"]) or
+                            (message.get("senderId") == candidate["id"] and message.get("recipientId") == user_id)
+                        )
+                        for message in state.setdefault("messages", [])
+                    )
+                    if involved:
+                        eligible.append(listing)
+                if eligible:
+                    recipients.append({
+                        "id": candidate["id"],
+                        "name": candidate.get("name", ""),
+                        "username": candidate.get("username", ""),
+                        "email": candidate.get("email", ""),
+                        "profilePhoto": candidate.get("profilePhoto", ""),
+                        "listings": [
+                            {
+                                "id": listing["id"],
+                                "name": listing.get("name", ""),
+                                "image": listing.get("coverPhoto") or
+                                         ((listing.get("images") or [""])[0]) or
+                                         listing.get("image") or "",
+                                "category": listing.get("category", "")
+                            }
+                            for listing in eligible
+                        ]
+                    })
+            return self.send_json(200, {"recipients": recipients})
         if path.startswith("/src/") or path.startswith("/Photos/") or path.startswith("/img/") or path in (
             "/", "/index.html", "/BorrowIT.html", "/tests/browser-test-runner.html",
             "/tests/browser-test-runner.js", "/service-worker.js"
@@ -1063,12 +1115,34 @@ class BorrowITHandler(SimpleHTTPRequestHandler):
                 body_text = str(body.get("body", "")).strip()
                 if not recipient_id or len(body_text) < 1 or len(body_text) > 2000:
                     return self.send_json(400, {"error": "Choose a recipient and enter a 1 to 2000 character message."})
+                if recipient_id == user_id:
+                    return self.send_json(400, {"error": "Choose another recipient."})
                 def send_message(state):
                     listing = next((row for row in state["listings"] if row["id"] == listing_id), None)
                     if not listing:
-                        raise ValueError("Listing not found.")
-                    if recipient_id not in (listing["ownerId"], user_id) or listing["ownerId"] != recipient_id and listing["ownerId"] != user_id:
-                        raise PermissionError("Messaging is limited to verified listing participants.")
+                        raise ValueError("Select a valid listing item.")
+                    if listing.get("status") != "active":
+                        raise ValueError("This listing is not eligible for messaging.")
+                    recipient = next((row for row in state["users"] if row["id"] == recipient_id), None)
+                    if not recipient:
+                        raise ValueError("Select a valid recipient.")
+                    relationship = listing.get("ownerId") == recipient_id
+                    if not relationship and listing.get("ownerId") == user_id:
+                        relationship = any(
+                            request.get("listingId") == listing_id and request.get("borrowerId") == recipient_id
+                            for request in state.setdefault("requests", [])
+                        ) or any(
+                            booking.get("listingId") == listing_id and booking.get("borrowerId") == recipient_id
+                            for booking in state.setdefault("bookings", [])
+                        ) or any(
+                            message.get("listingId") == listing_id and (
+                                (message.get("senderId") == user_id and message.get("recipientId") == recipient_id) or
+                                (message.get("senderId") == recipient_id and message.get("recipientId") == user_id)
+                            )
+                            for message in state.setdefault("messages", [])
+                        )
+                    if not relationship:
+                        raise PermissionError("The recipient and listing are not eligible for this conversation.")
                     if user["verification"] != "verified":
                         raise PermissionError("Identity verification is required before chatting.")
                     row = {"id": "message-" + secrets.token_hex(6), "listingId": listing_id,

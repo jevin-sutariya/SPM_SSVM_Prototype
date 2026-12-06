@@ -128,6 +128,34 @@ class ServerSmokeTests(unittest.TestCase):
         )
         self.assertEqual(status, 400)
 
+    def test_message_candidates_and_valid_listing_relationship(self):
+        cookie = self.login()
+        status, body, _ = self.request("/api/message-candidates", "GET", cookie=cookie)
+        self.assertEqual(status, 200)
+        recipients = body["recipients"]
+        owner = next((row for row in recipients if row["id"] == "owner-demo"), None)
+        self.assertIsNotNone(owner)
+        listing = next((row for row in owner["listings"] if row["id"] == "listing-camera"), None)
+        self.assertIsNotNone(listing)
+
+        status, body, _ = self.request(
+            "/api/messages",
+            "POST",
+            {"recipientId": "owner-demo", "listingId": "listing-camera", "body": "Is this item available?"},
+            cookie,
+        )
+        self.assertEqual(status, 201)
+        self.assertEqual(body["message"]["listingId"], "listing-camera")
+
+        status, body, _ = self.request(
+            "/api/messages",
+            "POST",
+            {"recipientId": "owner-demo", "listingId": "listing-not-found", "body": "Hello"},
+            cookie,
+        )
+        self.assertEqual(status, 400)
+        self.assertIn("valid listing", body["error"].lower())
+
     def test_password_reset_requires_provider(self):
         status, body, _ = self.request(
             "/api/auth/reset-request",
