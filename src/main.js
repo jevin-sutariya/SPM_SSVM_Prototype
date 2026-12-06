@@ -390,7 +390,11 @@ async function submitForm(form, submitter) {
 
     if (formType === "send-message") {
       const recipientId = value("recipientId");
-      const listingId = value("listingId");
+      const listingName = value("listingName");
+      const selectedListing = state.listings.find((listing) =>
+        listing.id === value("listingId") || listing.name === listingName
+      );
+      const listingId = selectedListing?.id || value("listingId");
       if (!recipientId) throw new Error("Select a recipient from the search suggestions.");
       if (!listingId) throw new Error("Select an eligible listing from the listing suggestions.");
       const response = await fetch("/api/messages", {
@@ -1112,7 +1116,9 @@ function handleInput(event) {
       id: button.dataset.listingChoice,
       name: button.dataset.listingName
     })).find((listing) => listing.name.toLowerCase() === query);
-    if (listingIdInput) listingIdInput.value = selected?.id || "";
+    const stateListing = state.listings.find((listing) => listing.name.toLowerCase() === query &&
+      options.some((option) => option.dataset.listingChoice === listing.id));
+    if (listingIdInput) listingIdInput.value = selected?.id || stateListing?.id || "";
   } else
   if (target.matches("#listing-value")) {
     const itemValue = Number(target.value || 0);

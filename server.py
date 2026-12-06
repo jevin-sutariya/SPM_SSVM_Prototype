@@ -1189,6 +1189,11 @@ class BorrowITHandler(SimpleHTTPRequestHandler):
                     booking = next((row for row in state["bookings"] if row["id"] == booking_id), None)
                     if not booking or booking["ownerId"] != user_id:
                         raise PermissionError("Only the listing owner can respond to an extension.")
+                    if booking.get("status") not in ("active", "returning") or (
+                        booking.get("returnConfirmed", {}).get("owner") and
+                        booking.get("returnConfirmed", {}).get("borrower")
+                    ):
+                        raise ValueError("Extension requests are unavailable after the return handover.")
                     extension = next((row for row in booking.setdefault("extensions", []) if row["id"] == extension_id), None)
                     if not extension or extension["status"] != "Pending":
                         raise ValueError("Extension request not found or already resolved.")

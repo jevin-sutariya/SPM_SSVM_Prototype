@@ -22,6 +22,8 @@ export function BookingDetails({ state, bookingId }) {
   const transaction = state.transactions.find((item) => item.bookingId === booking.id);
   const cancellationRefund = transaction?.refundRecords?.find((item) => item.bookingId === booking.id);
   const isOwner = booking.ownerId === state.currentUserId;
+  const returnHandoverComplete = booking.status === "done" ||
+    (booking.returnConfirmed?.owner && booking.returnConfirmed?.borrower);
   const breakdown = calculatePaymentBreakdown({ listing, booking, transaction, dispute });
   const existingReview = (state.reviews || []).find((review) =>
     review.bookingId === booking.id && review.reviewerId === state.currentUserId
@@ -87,7 +89,7 @@ export function BookingDetails({ state, bookingId }) {
           <button class="btn danger" type="submit" name="decision" value="cancel">Cancel Booking</button>
         </form>`}
       </section>` : ""}
-      ${isOwner && (booking.extensions || []).some((extension) => extension.status === "Pending") ? `<section class="card">
+      ${isOwner && !returnHandoverComplete && ["active", "returning"].includes(booking.status) && (booking.extensions || []).some((extension) => extension.status === "Pending") ? `<section class="card">
         <h2>Extension requests</h2>
         ${(booking.extensions || []).filter((extension) => extension.status === "Pending").map((extension) =>
           `<p>Requested return date: ${escapeHtml(extension.newReturnDate)}
