@@ -55,12 +55,15 @@ def main():
         [data-testid="stHeader"], [data-testid="stToolbar"] { display: none; }
         [data-testid="stAppViewContainer"],
         [data-testid="stAppViewContainer"] > .main,
-        [data-testid="stAppViewContainer"] > .main > .block-container {
+        [data-testid="stMainBlockContainer"],
+        [data-testid="stElementContainer"],
+        [data-testid="stMarkdown"],
+        [data-testid="stMarkdownContainer"] {
             width: 100%;
             max-width: none;
             min-width: 0;
-            padding: 0;
-            margin: 0;
+            padding: 0 !important;
+            margin: 0 !important;
         }
         .borrowit-frame {
             display: block;
