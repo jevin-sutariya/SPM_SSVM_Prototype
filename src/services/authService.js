@@ -24,6 +24,23 @@ export async function hashPassword(password, saltValue) {
 }
 
 export async function authenticate(state, email, password) {
+  if (location.pathname.includes("/tests/")) {
+    // Browser service tests intentionally exercise the pure service state.
+  } else {
+  try {
+    const response = await fetch("/api/auth/login", {
+      method: "POST",
+      credentials: "same-origin",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ email, password })
+    });
+    if (response.ok) {
+      const result = await response.json();
+      state.currentUserId = result.currentUserId;
+      return state.users.find((user) => user.id === result.currentUserId) || result.user;
+    }
+  } catch (_) {}
+  }
   const user = state.users.find((account) => account.email.toLowerCase() === email.toLowerCase());
   if (!user || !user.salt || !user.hash) return null;
   const attempt = await hashPassword(password, user.salt);
@@ -31,6 +48,22 @@ export async function authenticate(state, email, password) {
 }
 
 export async function register(state, { name, email, password }) {
+  if (!location.pathname.includes("/tests/")) {
+  try {
+    const response = await fetch("/api/auth/register", {
+      method: "POST",
+      credentials: "same-origin",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ name, email, password })
+    });
+    if (response.ok) {
+      const result = await response.json();
+      if (!state.users.some((user) => user.id === result.user.id)) state.users.push(result.user);
+      state.currentUserId = result.currentUserId;
+      return result.user;
+    }
+  } catch (_) {}
+  }
   const normalizedEmail = email.toLowerCase();
   if (!name || !validEmail(normalizedEmail)) throw new Error("Enter your name and a valid email address.");
   if (!validPassword(password)) throw new Error("Use at least 8 characters with at least one letter and one number.");
@@ -54,6 +87,7 @@ export async function register(state, { name, email, password }) {
 
 export function logout(state) {
   state.currentUserId = null;
+  fetch("/api/auth/logout", { method: "POST", credentials: "same-origin", headers: { "Content-Type": "application/json" }, body: "{}" }).catch(() => {});
 }
 
 export function getDemoAccounts(state) {

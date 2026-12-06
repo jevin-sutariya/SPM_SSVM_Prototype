@@ -23,7 +23,7 @@ export function OwnerRequests({ state }) {
           <div class="summary-row"><span>Rental fee</span><strong>${money(request.rentalFee)}</strong></div>
           <div class="summary-row"><span>Service fee</span><strong>${money(request.serviceFee)}</strong></div>
           <div class="summary-row"><span>Security deposit</span><strong class="held">${money(request.depositAmount)}</strong></div>
-          <div class="summary-row total"><span>Estimated total amount</span><strong>${money(request.rentalFee + request.serviceFee)}</strong></div>
+          <div class="summary-row total"><span>Estimated total amount</span><strong>${money(request.rentalFee + request.serviceFee + request.depositAmount)}</strong></div>
         </div>
         <p class="small muted">Amounts are estimates. Payments and deposit authorization are not processed.</p>
         ${request.declineReason ? `<p class="small muted">${escapeHtml(request.declineReason)}</p>` : ""}

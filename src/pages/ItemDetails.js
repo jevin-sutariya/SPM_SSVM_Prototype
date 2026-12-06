@@ -11,9 +11,16 @@ export function ItemDetails({ state, listingId }) {
   const owner = state.users.find((user) => user.id === listing.ownerId);
   const availability = getListingAvailability(state, listing);
   const activeDispute = getUnresolvedDisputeForListing(state, listing.id);
-  const canRent = listing.mode === "rent";
+  const canRent = ["rent", "both"].includes(listing.mode);
+  const canBorrow = ["borrow", "both"].includes(listing.mode);
   const isMine = listing.ownerId === state.currentUserId;
   const unavailable = listing.status !== "active" || Boolean(activeDispute);
+  const ownerReviews = (state.reviews || []).filter((review) =>
+    review.revieweeId === listing.ownerId && review.status !== "Hidden"
+  );
+  const average = ownerReviews.length
+    ? (ownerReviews.reduce((sum, review) => sum + Number(review.rating || 0), 0) / ownerReviews.length).toFixed(1)
+    : "New";
   return `<a class="btn ghost" href="#/browse">← Back to browse</a>
     <section class="card narrow-card detail-card">
       ${listing.image ? `<img class="detail-image" src="${escapeHtml(listing.image)}" alt="${escapeHtml(listing.name)}">` : ""}
@@ -23,7 +30,7 @@ export function ItemDetails({ state, listingId }) {
       <p><b>Availability:</b> ${escapeHtml(listing.availability)}</p>
       <p class="meta-row">${LocationMeta(listing.pickup)}</p>
       <div class="summary">
-        <div class="summary-row"><span>Borrowing mode</span><strong>${modeLabel(listing.mode)}</strong></div>
+        <div class="summary-row"><span>Borrowing mode</span><strong>${listing.mode === "both" ? "Borrow or rent" : modeLabel(listing.mode)}</strong></div>
         <div class="summary-row"><span>Rental fee</span><strong>${canRent ? `${money(listing.price)} / day` : "Free"}</strong></div>
         <div class="summary-row"><span>Security deposit</span><strong class="held">${listing.deposit ? money(listing.deposit) : "None"}</strong></div>
       </div>
@@ -38,6 +45,7 @@ export function ItemDetails({ state, listingId }) {
           ? `<div class="notice warn">${availability.status} ${displayDate(availability.pickupDate)}–${displayDate(availability.availableDate)} · Next available ${displayDate(availability.availableDate)}</div>`
           : `<div class="notice good">Available now · ${escapeHtml(listing.availability || "By arrangement")}</div>`}
       ${owner ? `<p class="small muted">Listed by ${escapeHtml(owner.name)} · Campus member</p>` : ""}
+      ${owner ? `<p class="small">Owner rating: <b>${escapeHtml(average)}</b> · ${ownerReviews.length} review${ownerReviews.length === 1 ? "" : "s"}</p>` : ""}
       ${isMine
         ? '<div class="notice">This is your listing. Manage it in My Listings.</div>'
         : unavailable
@@ -47,7 +55,11 @@ export function ItemDetails({ state, listingId }) {
               <div class="field"><label for="pickup-date">Pickup date</label><input id="pickup-date" type="date" name="pickupDate" min="${futureDate(0)}" value="${futureDate(1)}" required></div>
               <div class="field"><label for="return-date">Return date</label><input id="return-date" type="date" name="returnDate" min="${futureDate(1)}" value="${futureDate(3)}" required></div>
             </div>
-            ${canRent ? `<div class="field"><label for="request-mode">Request type</label><select name="requestMode" id="request-mode"><option value="rent">Rent · ${money(listing.price)} per day</option></select></div>` : '<input type="hidden" name="requestMode" value="borrow">'}
+            ${listing.mode === "both"
+              ? `<div class="field"><label for="request-mode">Request type</label><select name="requestMode" id="request-mode"><option value="borrow">Borrow free</option><option value="rent">Rent · ${money(listing.price)} per day</option></select></div>`
+              : canRent
+                ? `<div class="field"><label for="request-mode">Request type</label><select name="requestMode" id="request-mode"><option value="rent">Rent · ${money(listing.price)} per day</option></select></div>`
+                : '<input type="hidden" name="requestMode" value="borrow">'}
             <div id="request-estimate" class="summary" aria-live="polite"></div>
             <div class="error-text" data-error role="alert"></div><button class="btn primary">Send booking request</button>
           </form>

@@ -9,11 +9,14 @@ export function ItemCard(state, listing) {
   const availability = getListingAvailability(state, listing);
   const price = listing.mode === "borrow"
     ? "Free to borrow"
-    : `${money(listing.price)} / day`;
+    : listing.mode === "both"
+      ? `Free or ${money(listing.price)} / day`
+      : `${money(listing.price)} / day`;
+  const photo = listing.coverPhoto || listing.images?.[0] || listing.image;
   const isPaused = listing.status === "paused";
   return `<article class="card item-card">
-    ${listing.image
-      ? `<img class="item-image" src="${escapeHtml(listing.image)}" alt="${escapeHtml(listing.name)}">`
+    ${photo
+      ? `<img class="item-image" src="${escapeHtml(photo)}" alt="${escapeHtml(listing.name)}" onerror="this.style.display='none';this.parentElement.classList.add('missing-image')">`
       : '<div class="item-image item-image-placeholder" aria-hidden="true">⌂</div>'}
     <div class="item-content">
       <div class="item-title-row"><h2 class="item-title">${escapeHtml(listing.name)}</h2><span class="price">${price}</span></div>

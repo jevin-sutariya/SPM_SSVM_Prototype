@@ -37,16 +37,46 @@ export function getListingAvailability(state, listing) {
 }
 
 export function searchListings(state, userId, filters) {
-  const query = filters.query.trim().toLowerCase();
-  return state.listings.filter((listing) => {
+  const query = String(filters.query || "").trim().toLowerCase();
+  const rows = state.listings.filter((listing) => {
     if (listing.status !== "active" || listing.ownerId === userId ||
         getUnresolvedDisputeForListing(state, listing.id)) return false;
     const owner = state.users.find((user) => user.id === listing.ownerId);
     const content = [listing.name, listing.description, listing.keywords, listing.category, owner?.name].join(" ").toLowerCase();
-    const modeMatch = filters.mode === "all" || listing.mode === filters.mode;
-    return modeMatch && (filters.category === "All categories" || listing.category === filters.category) &&
+    const modeMatch = filters.mode === "all" || listing.mode === filters.mode ||
+      (listing.mode === "both" && ["borrow", "rent"].includes(filters.mode));
+    const pickupDate = filters.pickupDate || filters.date;
+    const returnDate = filters.returnDate;
+    const invalidRange = pickupDate && returnDate && returnDate < pickupDate;
+    if (invalidRange) return false;
+    const dateAvailable = !pickupDate || (!returnDate
+      ? !state.bookings.some((booking) =>
+          booking.listingId === listing.id &&
+          ["approved", "unavailable", "active", "returning", "disputed"].includes(booking.status) &&
+          booking.pickupDate <= pickupDate && booking.returnDate >= pickupDate
+        )
+      : !state.bookings.some((booking) =>
+          booking.listingId === listing.id &&
+          ["approved", "unavailable", "active", "returning", "disputed"].includes(booking.status) &&
+          booking.pickupDate < returnDate && pickupDate < booking.returnDate
+        ));
+    const distanceOk = !filters.distanceKm || !listing.distanceKm ||
+      Number(listing.distanceKm) <= Number(filters.distanceKm);
+    const locationMatch = !filters.location || String(listing.pickup || "").toLowerCase().includes(String(filters.location).toLowerCase());
+    const conditionMatch = !filters.condition || String(listing.condition || "").toLowerCase() === String(filters.condition).toLowerCase();
+    const minOk = !Number.isFinite(Number(filters.minPrice)) || Number(listing.price || 0) >= Number(filters.minPrice);
+    const maxOk = !Number.isFinite(Number(filters.maxPrice)) || Number(listing.price || 0) <= Number(filters.maxPrice);
+    return modeMatch && dateAvailable && distanceOk && locationMatch && conditionMatch && minOk && maxOk &&
+      (filters.category === "All categories" || listing.category === filters.category) &&
       (!query || content.includes(query));
   });
+  if (filters.sort === "price") rows.sort((a, b) => Number(a.price || 0) - Number(b.price || 0));
+  else if (filters.sort === "distance") rows.sort((a, b) => Number(a.distanceKm || 999) - Number(b.distanceKm || 999));
+  else if (filters.sort === "relevance" && query) rows.sort((a, b) =>
+    String(a.name || "").toLowerCase().indexOf(query) - String(b.name || "").toLowerCase().indexOf(query)
+  );
+  else rows.sort((a, b) => String(b.createdAt || "").localeCompare(String(a.createdAt || "")));
+  return rows;
 }
 
 export function saveListing(state, userId, values, listingId) {

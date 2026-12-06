@@ -20,6 +20,7 @@ import { TransactionHistory } from "./pages/TransactionHistory.js";
 import { Receipt } from "./pages/Receipt.js";
 import { Profile } from "./pages/Profile.js";
 import { DisputeForm, Disputes, Support } from "./pages/Disputes.js";
+import { Messages } from "./pages/Messages.js";
 import { authenticate, logout, register } from "./services/authService.js";
 import { loadState, parseExternalState, saveState } from "./services/storageService.js";
 import {
@@ -28,6 +29,7 @@ import {
   confirmExchange,
   createRequest,
   declineRequest,
+  agreeToEarlyExchange,
   getBooking,
   reportItemUnavailable,
   startExchange,
@@ -56,6 +58,15 @@ const ui = {
   category: "All categories",
   mode: "all",
   sort: "newest",
+  date: "",
+  pickupDate: "",
+  returnDate: "",
+  distanceKm: "",
+  location: "",
+  minPrice: "",
+  maxPrice: "",
+  condition: "",
+  advancedSearch: false,
   showDeleted: false
 };
 let state;
@@ -67,7 +78,9 @@ function isOfflineChecklistEnabled() {
 
 function routeFromHash() {
   const parts = decodeURIComponent(location.hash.replace(/^#\/?/, "")).split("/").filter(Boolean);
+  if (location.hash.startsWith("#profile-")) return { name: "profile", section: location.hash.slice(1) };
   if (!parts.length) return { name: state.currentUserId ? "browse" : "home" };
+  if (parts[0] === "profile" && parts[1]) return { name: "profile", section: parts[1] };
   if (parts[0] === "item") return { name: "detail", id: parts[1] };
   if (parts[0] === "listing" && parts[1] === "new") return { name: "create-listing" };
   if (parts[0] === "listing" && parts[1] === "edit") return { name: "create-listing", id: parts[2] };
@@ -82,10 +95,15 @@ function routeFromHash() {
 
 function renderPage(route) {
   const user = state.users.find((item) => item.id === state.currentUserId);
+  if (user && !user.onboardingCompleted) {
+    if (route.name === "verify") return Verification({ user, onboarding: true, draft: state.identitySubmissions?.find((item) => item.userId === user.id && item.status === "Draft") });
+    if (route.name === "login" || route.name === "reset") return route.name === "login" ? Login({ state }) : PasswordReset();
+  }
   const protectedRoutes = new Set([
     "browse", "detail", "verify", "create-listing", "listings", "bookings", "owner",
     "requests", "booking", "pickup", "active", "return", "transactions", "receipt",
     "profile", "disputes", "dispute-form", "support"
+    ,"messages"
   ]);
   if (protectedRoutes.has(route.name) && !user) return Login({ state });
   switch (route.name) {
@@ -108,10 +126,18 @@ function renderPage(route) {
     case "return": return Return({ state, bookingId: route.id });
     case "transactions": return TransactionHistory({ state });
     case "receipt": return Receipt({ state, transactionId: route.id });
-    case "profile": return Profile({ user, offlineChecklistEnabled: isOfflineChecklistEnabled() });
+    case "profile": return Profile({
+      user,
+      section: route.section || "profile-personal",
+      offlineChecklistEnabled: isOfflineChecklistEnabled(),
+      reviews: (state.reviews || []).filter((review) => review.revieweeId === state.currentUserId),
+      notifications: (state.notifications || []).filter((notification) => notification.userId === state.currentUserId),
+      paymentMethods: (state.paymentMethods || []).filter((method) => method.userId === state.currentUserId)
+    });
     case "disputes": return Disputes({ state });
     case "dispute-form": return DisputeForm({ state, bookingId: route.id });
     case "support": return Support({ state });
+    case "messages": return Messages({ state });
     default: return user ? BrowseItems({ state, ui }) : Home({ state });
   }
 }
@@ -119,14 +145,25 @@ function renderPage(route) {
 function render() {
   const route = routeFromHash();
   const user = state.users.find((item) => item.id === state.currentUserId);
+  if (user && !user.onboardingCompleted && route.name !== "verify" && route.name !== "login" && route.name !== "reset") {
+    location.replace("#/verify");
+    return;
+  }
   const content = renderPage(route);
-  app.innerHTML = `${Navbar({ state, route: route.name })}
+  app.innerHTML = `${Navbar({ state, route: route.name, onboarding: Boolean(user && !user.onboardingCompleted) })}
     <main class="main" id="main-content">${content}</main>
     <footer class="footer-note">BorrowIT · Campus sharing community</footer>`;
   updateConnectivityStatus();
   document.title = `${route.name === "detail" ? "Item details" : route.name.replaceAll("-", " ")} · BorrowIT`;
   updateCountdown();
   updateRequestEstimate();
+  if (route.name === "profile") {
+    const sectionId = route.section || "profile-personal";
+    window.requestAnimationFrame(() => {
+      const section = document.getElementById(sectionId);
+      if (section) section.scrollIntoView({ block: "start", behavior: "smooth" });
+    });
+  }
   if (!user && !["home", "login", "register", "reset"].includes(route.name)) {
     showToast("Please log in to continue.");
   }
@@ -175,7 +212,7 @@ function updateRequestEstimate() {
   target.innerHTML = `<div class="summary-row"><span>Rental fee · ${days} day${days === 1 ? "" : "s"}</span><strong>${money(rental)}</strong></div>
     <div class="summary-row"><span>Service fee</span><strong>${money(fee)}</strong></div>
     <div class="summary-row"><span>Security deposit · not processed</span><strong class="held">${listing.deposit ? money(listing.deposit) : "None"}</strong></div>
-    <div class="summary-row total"><span>Estimated total amount</span><strong>${money(rental + fee)}</strong></div>
+  <div class="summary-row total"><span>Estimated total amount</span><strong>${money(rental + fee + Number(listing.deposit || 0))}</strong></div>
     <p class="small muted">Payment processing is unavailable. These amounts are estimates only.</p>`;
 }
 
@@ -211,6 +248,201 @@ async function submitForm(form, submitter) {
       return;
     }
 
+    if (formType === "reset-request") {
+      const response = await fetch("/api/auth/reset-request", {
+        method: "POST",
+        credentials: "same-origin",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ email: value("email") })
+      });
+      let result = {};
+      try { result = await response.json(); } catch (_) {}
+      throw new Error(result.error || "Password recovery is unavailable.");
+    }
+
+    if (formType === "identity-draft") {
+      const facePhoto = form.elements.facePhoto?.files?.length ? (await collectImages(form.elements.facePhoto))[0] : value("draftFacePhoto");
+      const documentFront = form.elements.documentFront?.files?.length ? (await collectImages(form.elements.documentFront))[0] : value("draftDocumentFront");
+      const documentBack = form.elements.documentBack?.files?.length ? (await collectImages(form.elements.documentBack))[0] : "";
+      const response = await fetch("/api/identity/draft", {
+        method: "POST", credentials: "same-origin",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          fullName: value("fullName"),
+          documentType: value("documentType"),
+          documentNumberLast4: value("documentNumberLast4"),
+          documentFront,
+          documentBack,
+          facePhoto
+        })
+      });
+      const result = await response.json();
+      if (!response.ok) throw new Error(result.error || "Could not save identity draft.");
+      showToast("Identity draft saved.");
+      return;
+    }
+
+    if (formType === "identity-submit") {
+      const documentFront = form.elements.documentFront?.files?.length
+        ? (await collectImages(form.elements.documentFront))[0] : value("draftDocumentFront");
+      const documentBack = form.elements.documentBack?.files?.length
+        ? (await collectImages(form.elements.documentBack))[0] : "";
+      const facePhoto = form.elements.facePhoto?.files?.length
+        ? (await collectImages(form.elements.facePhoto))[0] : value("draftFacePhoto");
+      const response = await fetch("/api/identity/submit", {
+        method: "POST", credentials: "same-origin",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          fullName: value("fullName"),
+          documentType: value("documentType"),
+          documentNumberLast4: value("documentNumberLast4"),
+          mockIdentity: data.get("mockIdentity") === "on",
+          documentFront,
+          documentBack,
+          facePhoto
+        })
+      });
+      const result = await response.json();
+      if (!response.ok) throw new Error(result.error || "Could not submit identity review.");
+      const submittedUser = state.users.find((item) => item.id === state.currentUserId);
+      if (submittedUser) {
+        submittedUser.initialIdentitySubmitted = true;
+        submittedUser.onboardingCompleted = true;
+        submittedUser.profilePhoto = facePhoto;
+        submittedUser.verification = "pending";
+        submittedUser.verificationMethod = "";
+      }
+      saveState(state);
+      navigate("browse");
+      showToast("Identity submitted for review.");
+      return;
+    }
+
+    if (formType === "update-profile") {
+      const name = value("name");
+      if (!name || name.length > 80) throw new Error("Enter a valid display name.");
+      const user = state.users.find((item) => item.id === state.currentUserId);
+      if (!user) throw new Error("Sign in again before updating your profile.");
+      user.name = name;
+      saveState(state);
+      render();
+      showToast("Profile updated.");
+      return;
+    }
+
+    if (formType === "update-profile-picture") {
+      const files = form.elements.profilePhoto?.files;
+      if (!files?.length) throw new Error("Choose an image first.");
+      const [photo] = await collectImages(form.elements.profilePhoto);
+      const user = state.users.find((item) => item.id === state.currentUserId);
+      if (!user) throw new Error("Sign in again.");
+      user.profilePhoto = photo;
+      saveState(state);
+      render();
+      showToast("Profile picture updated.");
+      return;
+    }
+
+    if (formType === "change-password") {
+      const response = await fetch("/api/auth/password/change", {
+        method: "POST", credentials: "same-origin",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          currentPassword: value("currentPassword"),
+          newPassword: value("newPassword")
+        })
+      });
+      const result = await response.json();
+      if (!response.ok) throw new Error(result.error || "Could not change password.");
+      saveState(state);
+      render();
+      showToast("Password changed.");
+      return;
+    }
+
+    if (formType === "add-test-card") {
+      const response = await fetch("/api/payments/method", {
+        method: "POST", credentials: "same-origin",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          kind: "card",
+          cardholderName: value("cardholderName"),
+          cardNumber: value("cardNumber"),
+          cvv: value("cvv"),
+          expiryMonth: value("expiryMonth"),
+          expiryYear: value("expiryYear"),
+          billingAddress: value("billingAddress"),
+          city: value("city"),
+          province: value("province"),
+          postalCode: value("postalCode"),
+          country: value("country"),
+          isDefault: data.get("isDefault") === "on",
+          paymentPassword: value("paymentPassword"),
+          testOnly: data.get("testOnly") === "on"
+        })
+      });
+      const result = await response.json();
+      if (!response.ok) throw new Error(result.error || "Could not add test card.");
+      showToast("Payment method saved using the demo/sandbox workflow.");
+      render();
+      return;
+    }
+
+    if (formType === "send-message") {
+      const response = await fetch("/api/messages", {
+        method: "POST", credentials: "same-origin",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          listingId: value("listingId"), recipientId: value("recipientId"), body: value("body")
+        })
+      });
+      const result = await response.json();
+      if (!response.ok) throw new Error(result.error || "Could not send message.");
+      state.messages ||= [];
+      state.messages.unshift(result.message);
+      saveState(state);
+      render();
+      showToast("Message sent.");
+      return;
+    }
+
+    if (formType === "submit-review") {
+      const response = await fetch("/api/reviews", {
+        method: "POST", credentials: "same-origin",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          bookingId: form.dataset.id,
+          rating: Number(value("rating")),
+          text: value("text")
+        })
+      });
+      const result = await response.json();
+      if (!response.ok) throw new Error(result.error || "Could not submit review.");
+      state.reviews ||= [];
+      state.reviews.unshift(result.review);
+      saveState(state);
+      render();
+      showToast("Review submitted.");
+      return;
+    }
+
+    if (formType === "request-extension") {
+      const response = await fetch("/api/extensions/request", {
+        method: "POST", credentials: "same-origin",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ bookingId: form.dataset.id, newReturnDate: value("newReturnDate") })
+      });
+      const result = await response.json();
+      if (!response.ok) throw new Error(result.error || "Could not request extension.");
+      const booking = getBooking(state, form.dataset.id);
+      booking.extensions ||= [];
+      booking.extensions.push(result.extension);
+      saveState(state);
+      render();
+      showToast("Extension requested.");
+      return;
+    }
+
     if (formType === "request-booking") {
       const request = createRequest(state, state.currentUserId, {
         listingId: form.dataset.id,
@@ -231,19 +463,22 @@ async function submitForm(form, submitter) {
           (value("mode") !== "borrow" && !value("price"))) {
         throw new Error("Complete all required listing fields before publishing.");
       }
-      const files = form.elements.image?.files;
-      const image = files?.length ? (await collectImages(form.elements.image))[0] : existing?.image || "";
+      const files = form.elements.images?.files;
+      const images = files?.length ? await collectImages(form.elements.images) : existing?.images?.length ? existing.images : existing?.image ? [existing.image] : [];
+      const image = images[0] || "";
       const result = saveListing(state, state.currentUserId, {
         name: value("name"),
         description: value("description"),
         category: value("category"),
+        condition: value("condition"),
         value: Number(value("value")),
         mode: value("mode"),
         price: Number(value("price")),
         deposit: Number(value("deposit")),
         availability: value("availability"),
         pickup: value("pickup"),
-        image
+        image,
+        images
       }, form.dataset.id);
       saveState(state);
       navigate("listings");
@@ -286,7 +521,8 @@ async function submitForm(form, submitter) {
       const result = completeChecklist(booking, phase, state.currentUserId, checks, evidence, {
         condition: value("condition"),
         pickupNotes: value("pickupNotes"),
-        returnNotes: value("returnNotes")
+        returnNotes: value("returnNotes"),
+        requireEvidence: true
       });
       if (!navigator.onLine || isOfflineChecklistEnabled()) {
         queueOfflineChecklist({
@@ -412,11 +648,149 @@ function handleClick(event) {
     catch (error) { showToast(`Could not save sign-out: ${error.message}`); }
     navigate("login");
     showToast("You have been logged out.");
+  } else if (action === "save-identity-draft") {
+    const form = button.closest("form");
+    if (form) {
+      form.dataset.form = "identity-draft";
+      submitForm(form, button).finally(() => { form.dataset.form = "identity-submit"; });
+    }
+  } else if (action === "open-conversation") {
+    const partner = state.users.find((user) => user.id === button.dataset.partner);
+    const partnerId = button.dataset.partner;
+    const messages = (state.messages || []).filter((message) =>
+      (message.senderId === state.currentUserId && message.recipientId === partnerId) ||
+      (message.recipientId === state.currentUserId && message.senderId === partnerId)
+    ).sort((a, b) => String(a.createdAt).localeCompare(String(b.createdAt)));
+    messages.forEach((message) => {
+      if (message.recipientId === state.currentUserId) message.status = "Read";
+    });
+    const panel = document.querySelector("[data-conversation-panel]");
+    if (panel) panel.innerHTML = `
+      <header class="conversation-header"><strong>${escapeHtml(partner?.name || "Campus member")}</strong><small>${escapeHtml(partner?.email || "")}</small></header>
+      <div class="message-history">${messages.length ? messages.map((message) => `
+        <div class="message-bubble ${message.senderId === state.currentUserId ? "sent" : "received"}">
+          <p>${escapeHtml(message.body)}</p><time>${escapeHtml(message.createdAt)}</time>
+        </div>`).join("") : '<div class="empty">No messages in this conversation.</div>'}</div>
+      <form class="message-composer" data-form="send-message" novalidate>
+        <input type="hidden" name="recipientId" value="${escapeHtml(partnerId)}">
+        <input type="hidden" name="listingId" value="${escapeHtml(messages[0]?.listingId || "")}">
+        <input name="body" maxlength="2000" placeholder="Write a message" aria-label="Message">
+        <button class="btn teal" type="submit">Send</button>
+      </form>`;
+    saveState(state);
+  } else if (action === "resend-email-verification") {
+    fetch("/api/auth/email/resend", {
+      method: "POST", credentials: "same-origin",
+      headers: { "Content-Type": "application/json" }, body: "{}"
+    }).then(async (response) => {
+      const result = await response.json();
+      if (!response.ok) throw new Error(result.error || "Could not send verification email.");
+      showToast("Development verification email captured.");
+    }).catch((error) => showToast(error.message));
+  } else if (action === "toggle-mobile-menu") {
+    const panel = document.querySelector("[data-mobile-menu]");
+    if (!panel) return;
+    const open = panel.hidden;
+    panel.hidden = !open;
+    button.setAttribute("aria-expanded", String(open));
+  } else if (action === "toggle-notifications") {
+    const panel = document.querySelector("[data-notification-panel]");
+    if (!panel) return;
+    panel.hidden = !panel.hidden;
+    button.setAttribute("aria-expanded", String(!panel.hidden));
+  } else if (action === "mark-notification") {
+    const item = state.notifications?.find((entry) => entry.id === id);
+    if (item) item.status = "Read";
+    fetch("/api/notifications/read", {
+      method: "POST", credentials: "same-origin",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ notificationId: id })
+    }).catch(() => {});
+    saveAndRender("Notification marked as read.");
+  } else if (action === "mark-all-notifications") {
+    (state.notifications || []).filter((item) => item.userId === state.currentUserId)
+      .forEach((item) => { item.status = "Read"; });
+    fetch("/api/notifications/read-all", {
+      method: "POST", credentials: "same-origin",
+      headers: { "Content-Type": "application/json" }, body: "{}"
+    }).catch(() => {});
+    saveAndRender("All notifications marked as read.");
+  } else if (action === "remove-profile-picture") {
+    const user = state.users.find((item) => item.id === state.currentUserId);
+    if (user) {
+      delete user.profilePhoto;
+      saveAndRender("Profile picture removed.");
+    }
+  } else if (action === "set-default-card" || action === "remove-card") {
+    const password = window.prompt("Enter your account password to continue:");
+    if (!password) return;
+    const endpoint = action === "remove-card" ? "/api/payments/method/delete" : "/api/payments/method/update";
+    fetch(endpoint, {
+      method: "POST", credentials: "same-origin",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(action === "remove-card"
+        ? { methodId: id, paymentPassword: password }
+        : { methodId: id, paymentPassword: password, isDefault: true })
+    }).then(async (response) => {
+      const result = await response.json();
+      if (!response.ok) throw new Error(result.error || "Could not update card.");
+      if (action === "remove-card") {
+        state.paymentMethods = (state.paymentMethods || []).filter((method) => method.id !== id);
+      } else {
+        (state.paymentMethods || []).forEach((method) => { method.isDefault = method.id === id; });
+      }
+      saveAndRender(action === "remove-card" ? "Card removed." : "Default card updated.");
+    }).catch((error) => showToast(error.message));
+  } else if (action === "edit-card") {
+    const password = window.prompt("Enter your account password to edit billing address:");
+    if (!password) return;
+    const billingAddress = window.prompt("Billing address:");
+    if (billingAddress === null) return;
+    const city = window.prompt("City:", "") || "";
+    const province = window.prompt("Province/state:", "") || "";
+    const postalCode = window.prompt("Postal/ZIP code:", "") || "";
+    const country = window.prompt("Country:", "") || "";
+    fetch("/api/payments/method/update", {
+      method: "POST", credentials: "same-origin",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ methodId: id, paymentPassword: password, billingAddress, city, province, postalCode, country })
+    }).then(async (response) => {
+      const result = await response.json();
+      if (!response.ok) throw new Error(result.error || "Could not update billing address.");
+      const method = (state.paymentMethods || []).find((item) => item.id === id);
+      if (method) Object.assign(method, result.method);
+      saveAndRender("Billing address updated.");
+    }).catch((error) => showToast(error.message));
+  } else if (action === "delete-account") {
+    if (!window.confirm("Request account deletion? Outstanding obligations must be settled and records may be retained for one month.")) return;
+    fetch("/api/account/deletion-request", {
+      method: "POST", credentials: "same-origin",
+      headers: { "Content-Type": "application/json" }, body: "{}"
+    }).then(async (response) => {
+      const result = await response.json();
+      if (!response.ok) throw new Error(`${result.error || "Deletion blocked."}${result.reasons ? `: ${result.reasons.join("; ")}` : ""}`);
+      showToast("Deletion request scheduled with a one-month server retention period.");
+    }).catch((error) => showToast(error.message));
   } else if (action === "mode-filter") {
     ui.mode = button.dataset.mode;
     render();
   } else if (action === "listing-filter") {
     ui.mode = button.dataset.mode;
+    render();
+  } else if (action === "toggle-advanced-search") {
+    ui.advancedSearch = !ui.advancedSearch;
+    render();
+  } else if (action === "clear-browse-filters") {
+    ui.query = "";
+    ui.category = "All categories";
+    ui.mode = "all";
+    ui.pickupDate = "";
+    ui.returnDate = "";
+    ui.location = "";
+    ui.minPrice = "";
+    ui.maxPrice = "";
+    ui.condition = "";
+    ui.sort = "newest";
     render();
   } else if (action === "toggle-listing") {
     try {
@@ -452,6 +826,18 @@ function handleClick(event) {
       declineRequest(state, state.currentUserId, id, reason);
       saveAndRender("Request declined.");
     } catch (error) { showToast(error.message); }
+  } else if (action === "agree-early-return") {
+    try {
+      const booking = getBooking(state, id);
+      if (!booking || ![booking.borrowerId, booking.ownerId].includes(state.currentUserId)) {
+        throw new Error("Booking not found.");
+      }
+      const phase = "return";
+      const result = agreeToEarlyExchange(booking, phase, state.currentUserId);
+      saveAndRender(result.bothAgreed
+        ? `Both participants agreed to the early ${phase}.`
+        : `Your early ${phase} agreement was saved.`);
+    } catch (error) { showToast(error.message); }
   } else if (action === "start-pickup") {
     try {
       const booking = getBooking(state, id);
@@ -472,6 +858,25 @@ function handleClick(event) {
       if (location.hash === returnRoute) render();
       else navigate(`return/${encodeURIComponent(id)}`);
     } catch (error) { showToast(error.message); }
+  } else if (action === "respond-extension") {
+    fetch("/api/extensions/respond", {
+      method: "POST", credentials: "same-origin",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ bookingId: id, extensionId: button.dataset.extension, decision: button.dataset.decision })
+    }).then(async (response) => {
+      const result = await response.json();
+      if (!response.ok) throw new Error(result.error || "Could not respond.");
+      const booking = getBooking(state, id);
+      const extension = (booking.extensions || []).find((item) => item.id === button.dataset.extension);
+      if (extension) {
+        extension.status = result.extension.status;
+        if (result.extension.status === "Approved") {
+          booking.returnDate = result.extension.newReturnDate;
+          booking.returnDeadline = `${result.extension.newReturnDate}T23:59:59`;
+        }
+      }
+      saveAndRender(`Extension ${result.extension.status.toLowerCase()}.`);
+    }).catch((error) => showToast(error.message));
   } else if (action === "toggle-offline-checklist") {
     const nextOffline = !isOfflineChecklistEnabled();
     if (nextOffline) sessionStorage.setItem(OFFLINE_CHECKLIST_KEY, "true");
@@ -545,6 +950,27 @@ function handleChange(event) {
   } else if (target.matches('[data-filter="sort"]')) {
     ui.sort = target.value;
     render();
+  } else if (target.matches('[data-filter="date"]')) {
+    ui.date = target.value;
+    render();
+  } else if (target.matches('[data-filter="pickup-date"]')) {
+    ui.pickupDate = target.value;
+    renderSearchResults(target);
+  } else if (target.matches('[data-filter="return-date"]')) {
+    ui.returnDate = target.value;
+    renderSearchResults(target);
+  } else if (target.matches('[data-filter="location"]')) {
+    ui.location = target.value;
+    renderSearchResults(target);
+  } else if (target.matches('[data-filter="min-price"]')) {
+    ui.minPrice = target.value;
+    renderSearchResults(target);
+  } else if (target.matches('[data-filter="max-price"]')) {
+    ui.maxPrice = target.value;
+    renderSearchResults(target);
+  } else if (target.matches('[data-filter="condition"]')) {
+    ui.condition = target.value;
+    renderSearchResults(target);
   } else if (target.matches("[data-show-deleted]")) {
     ui.showDeleted = target.checked;
     render();
@@ -571,6 +997,22 @@ function handleChange(event) {
 
 function handleInput(event) {
   const target = event.target;
+  if (target.matches("[data-message-search]")) {
+    const query = target.value.trim().toLowerCase();
+    document.querySelectorAll(".conversation-row").forEach((row) => {
+      row.hidden = Boolean(query) && !row.textContent.toLowerCase().includes(query);
+    });
+  } else if (target.matches("#message-recipient-search")) {
+    const query = target.value.trim().toLowerCase();
+    const user = state.users.find((item) =>
+      item.id !== state.currentUserId &&
+      (item.email.toLowerCase() === query || item.name.toLowerCase() === query)
+    );
+    if (user) {
+      const recipient = document.getElementById("message-recipient");
+      if (recipient) recipient.value = user.id;
+    }
+  } else
   if (target.matches("#listing-value")) {
     const itemValue = Number(target.value || 0);
     const deposit = app.querySelector("#listing-deposit");
@@ -660,6 +1102,24 @@ async function initialize() {
     render();
     updateConnectivityStatus();
     window.setInterval(updateCountdown, 1000);
+    window.setInterval(async () => {
+      if (!state.currentUserId) return;
+      try {
+        const response = await fetch("/api/state", { credentials: "same-origin", cache: "no-store" });
+        if (!response.ok) return;
+        const latest = await response.json();
+        const localUser = state.users.find((item) => item.id === state.currentUserId);
+        const latestUser = latest.users?.find((item) => item.id === state.currentUserId);
+        if (localUser && latestUser) {
+          const changed = localUser.verification !== latestUser.verification;
+          Object.assign(localUser, latestUser);
+          if (changed) {
+            render();
+            showToast("Identity demo review completed.");
+          }
+        }
+      } catch (_) {}
+    }, 15000);
   } catch (error) {
     app.innerHTML = `<main class="main"><div class="notice warn"><b>BorrowIT could not start.</b><br>${escapeHtml(error.message)}<br>Try running a local HTTP server and reload.</div></main>`;
     console.error("BorrowIT initialization failed:", error);

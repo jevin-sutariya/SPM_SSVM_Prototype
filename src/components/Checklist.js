@@ -1,4 +1,4 @@
-import { CHECKLIST_LABELS } from "../utils/constants.js";
+import { CATEGORY_CHECKLIST_LABELS, CHECKLIST_LABELS } from "../utils/constants.js";
 import { escapeHtml } from "../utils/html.js";
 
 export function ExchangeCodes(booking, phase, role) {
@@ -28,6 +28,8 @@ export function ExchangeCodes(booking, phase, role) {
 }
 
 export function ConditionChecklist(booking, phase, role) {
+  const listingCategory = booking.listingSnapshot?.category;
+  const labels = CATEGORY_CHECKLIST_LABELS[listingCategory] || CHECKLIST_LABELS;
   const unlocked = booking[`${phase}Exchange`].owner && booking[`${phase}Exchange`].borrower;
   if (!unlocked) return `<div class="notice">Complete the two-person code exchange to unlock the ${phase} checklist.</div>`;
   const confirmed = booking[`${phase}Confirmed`][role];
@@ -38,9 +40,9 @@ export function ConditionChecklist(booking, phase, role) {
   const evidence = booking[`${phase}Evidence`] || [];
   return `<form class="card" data-form="complete-checklist" data-id="${escapeHtml(booking.id)}" data-phase="${phase}" data-incomplete-allowed="${incompleteAllowed}" novalidate>
     <h2>${phase === "pickup" ? "Pickup condition checklist" : "Return condition checklist"}</h2>
-    <p class="small muted">Both parties complete their own checklist. Photo evidence is optional and stored only in this browser.</p>
+    <p class="small muted">Both parties complete their own checklist. At least one clear photo is required.</p>
     <div class="notice warn" data-incomplete-notice ${incompleteAllowed ? "" : "hidden"}>Unchecked items will be marked as needing review. Both participants can submit this return checklist.</div>
-    ${CHECKLIST_LABELS.map((label, index) => {
+    ${labels.map((label, index) => {
       const warning = incompleteAllowed && !checks[index];
       return `<label class="checkline ${warning ? "warning" : ""}" data-checkline="${index}">
         <input type="checkbox" name="check-${index}" ${checks[index] ? "checked" : ""} ${confirmed ? "disabled" : ""}>

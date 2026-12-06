@@ -6,6 +6,58 @@ export function serviceFee(rentalFee) {
   return rentalFee > 0 ? Math.max(1, Math.round(rentalFee * SERVICE_FEE_RATE * 100) / 100) : 0;
 }
 
+export function roundMoney(amount) {
+  return Math.round((Number(amount || 0) + Number.EPSILON) * 100) / 100;
+}
+
+export function calculatePaymentBreakdown({ listing, booking, transaction, now = new Date(), dispute = null }) {
+  const rentalFee = roundMoney(transaction?.finalRentalFee ?? booking?.rentalFee ?? transaction?.rentalFee ?? 0);
+  const serviceFeeAmount = roundMoney(transaction?.finalServiceFee ?? booking?.serviceFee ?? serviceFee(rentalFee));
+  const depositAmount = roundMoney(transaction?.depositAmount ?? booking?.depositAmount ?? listing?.deposit ?? 0);
+
+  let lateFee = roundMoney(transaction?.lateFee ?? booking?.settlement?.lateFee ?? 0);
+  if (!lateFee && ["active", "returning"].includes(booking?.status)) {
+    const deadline = Date.parse(booking.returnDeadline || `${booking.returnDate}T23:59:59`);
+    const elapsed = Math.max(0, now.getTime() - deadline);
+    if (Number.isFinite(deadline) && elapsed > 0) {
+      const lateDays = Math.ceil(elapsed / DAY_MS);
+      const dailyRate = booking.days > 0 ? rentalFee / booking.days : 0;
+      lateFee = roundMoney(dailyRate * 1.5 * lateDays);
+    }
+  }
+
+  const paymentStatus = transaction?.paymentStatus || "Not processed";
+  const hasDispute = Boolean(dispute);
+  const depositStatus = hasDispute
+    ? "Held - dispute under review"
+    : transaction?.depositReleaseStatus === "Refunded"
+      ? "Refunded"
+      : transaction?.depositReleaseStatus === "Release completed"
+        ? "Released"
+        : depositAmount > 0
+          ? (transaction?.depositStatus || "Not collected")
+          : "No deposit";
+  const payoutStatus = transaction?.ownerPayoutStatus || "Pending settlement";
+  const ownerPayout = roundMoney(transaction?.ownerPayoutAmount ??
+    Math.max(0, rentalFee - serviceFeeAmount + lateFee));
+  const checkoutTotal = roundMoney(rentalFee + serviceFeeAmount + depositAmount);
+  const refundAmount = roundMoney(transaction?.depositRefund || 0);
+
+  return {
+    rentalFee,
+    serviceFee: serviceFeeAmount,
+    depositAmount,
+    lateFee,
+    checkoutTotal,
+    ownerPayout,
+    refundAmount,
+    paymentStatus,
+    depositStatus,
+    payoutStatus,
+    isActual: Boolean(transaction?.paymentStatus === "Paid" || transaction?.paymentStatus === "Completed")
+  };
+}
+
 export function createTransaction(state, booking, listing) {
   const existing = state.transactions.find((transaction) => transaction.bookingId === booking.id);
   if (existing) return existing;
@@ -21,10 +73,10 @@ export function createTransaction(state, booking, listing) {
     rentalFee: booking.rentalFee,
     serviceFee: booking.serviceFee,
     depositAmount: booking.depositAmount,
-    paymentStatus: "Not processed",
-    depositStatus: booking.depositAmount ? "Not processed" : "No deposit",
-    rentalChargeStatus: "Not processed",
-    depositHoldStatus: booking.depositAmount ? "Not processed" : "No deposit",
+    paymentStatus: "Not yet paid",
+    depositStatus: booking.depositAmount ? "Not collected" : "No deposit",
+    rentalChargeStatus: "Not yet paid",
+    depositHoldStatus: booking.depositAmount ? "Not collected" : "No deposit",
     finalRentalFee: booking.rentalFee,
     finalServiceFee: booking.serviceFee,
     rentalRefund: 0,
@@ -35,6 +87,7 @@ export function createTransaction(state, booking, listing) {
     ownerPayoutAmount: 0,
     ownerPayoutStatus: "Pending return confirmation",
     platformCommission: 0,
+    checkoutTotal: roundMoney((booking.rentalFee || 0) + (booking.serviceFee || 0) + (booking.depositAmount || 0)),
     createdAt: new Date().toISOString()
   };
   state.transactions.unshift(transaction);
@@ -101,7 +154,7 @@ export function settleCleanReturn(state, booking, returnedAt = new Date()) {
   booking.settlement = settlement;
   booking.status = "done";
   booking.settledAt = settlement.returnedAt;
-  setDepositStatus(state, booking, booking.depositAmount ? "Not processed" : "No deposit");
+  setDepositStatus(state, booking, booking.depositAmount ? "Pending settlement" : "No deposit");
 
   const transaction = state.transactions.find((entry) => entry.bookingId === booking.id);
   if (transaction) {
@@ -113,13 +166,15 @@ export function settleCleanReturn(state, booking, returnedAt = new Date()) {
       lateFee: settlement.lateFee,
       lateDays: settlement.lateDays,
       depositRefund: booking.depositAmount,
-      depositReleaseStatus: booking.depositAmount ? "Not processed" : "No deposit",
-      ownerPayoutAmount: Math.max(0, Math.round((settlement.finalRentalFee - settlement.finalServiceFee) * 100) / 100),
-      ownerPayoutStatus: "Not processed",
+      depositReleaseStatus: booking.depositAmount ? "Pending settlement" : "No deposit",
+      ownerPayoutAmount: Math.max(0, Math.round((
+        settlement.finalRentalFee - settlement.finalServiceFee + settlement.lateFee
+      ) * 100) / 100),
+      ownerPayoutStatus: "Pending settlement",
       platformCommission: settlement.finalServiceFee,
       returnedAt: settlement.returnedAt
     });
-    transaction.paymentStatus = "Not processed";
+    transaction.paymentStatus = "Not yet paid";
   }
   return settlement;
 }

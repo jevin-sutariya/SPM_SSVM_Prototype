@@ -11,6 +11,17 @@ function isValidState(state) {
 export async function loadState() {
   let state;
   let warning = "";
+  try {
+    const response = await fetch("/api/state", { credentials: "same-origin", cache: "no-store" });
+    if (response.ok) {
+      state = await response.json();
+      if (!isValidState(state)) throw new Error("The shared BorrowIT database returned incomplete data.");
+      state.schemaVersion = 2;
+      return { state, warning: "" };
+    }
+  } catch (error) {
+    warning = `Shared server unavailable; using local device fallback. ${error.message}`;
+  }
   const stored = localStorage.getItem(STORE_KEY);
 
   if (!stored) {
@@ -94,7 +105,23 @@ export function saveState(state) {
   const sharedState = { ...state };
   delete sharedState.currentUserId;
   sharedState.users = state.users.map(({ password, ...user }) => user);
+  sharedState.identitySubmissions = (state.identitySubmissions || []).map((row) => ({
+    ...row,
+    documentFront: "",
+    documentBack: "",
+    facePhoto: ""
+  }));
+  sharedState.paymentMethods = (state.paymentMethods || []).map((row) => {
+    const { providerToken, cardNumber, cvv, ...safe } = row;
+    return safe;
+  });
   localStorage.setItem(STORE_KEY, JSON.stringify(sharedState));
+  fetch("/api/state", {
+    method: "PUT",
+    credentials: "same-origin",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(sharedState)
+  }).catch(() => {});
 }
 
 export function setTabUser(userId) {

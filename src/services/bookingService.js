@@ -11,7 +11,7 @@ function randomCode() {
 }
 
 function rentalPrice(listing, requestedMode) {
-  return requestedMode === "rent" && listing.mode === "rent" ? Number(listing.price) : 0;
+  return requestedMode === "rent" && ["rent", "both"].includes(listing.mode) ? Number(listing.price) : 0;
 }
 
 function assertExchangeAvailable(booking, phase, allowActivePickup = false) {
@@ -24,8 +24,14 @@ function assertExchangeAvailable(booking, phase, allowActivePickup = false) {
   if (!allowedStatuses.includes(booking.status) && !disputedReturn) {
     throw new Error(`The ${phase} exchange is not available for this booking.`);
   }
-  if (phase === "pickup" && booking.pickupDate > dateString()) {
-    throw new Error("Pickup is not available before the requested pickup date.");
+  if (phase === "return") {
+    const dueDate = booking.returnDate;
+    if (dueDate > dateString()) {
+      const agreements = booking.earlyReturnAgreement || { owner: false, borrower: false };
+      if (!agreements.owner || !agreements.borrower) {
+        throw new Error("Early return requires agreement from both the owner and borrower.");
+      }
+    }
   }
 }
 
@@ -43,6 +49,22 @@ export function getRole(booking, userId) {
   throw new Error("You are not a participant in this booking.");
 }
 
+export function agreeToEarlyExchange(booking, phase, userId) {
+  getRole(booking, userId);
+  if (phase !== "return") {
+    throw new Error("Choose a valid exchange phase.");
+  }
+  const key = "earlyReturnAgreement";
+  const role = getRole(booking, userId);
+  const current = booking[key] || { owner: false, borrower: false };
+  current[role] = true;
+  booking[key] = current;
+  return {
+    role,
+    bothAgreed: Boolean(current.owner && current.borrower)
+  };
+}
+
 export function createRequest(state, borrowerId, input) {
   const borrower = state.users.find((user) => user.id === borrowerId);
   const listing = getListing(state, input.listingId);
@@ -58,7 +80,11 @@ export function createRequest(state, borrowerId, input) {
   if (!pickupDate || !returnDate || pickupDate < dateString() || returnDate <= pickupDate) {
     throw new Error("Choose a pickup date today or later and a return date after pickup.");
   }
-  if (listing.availability?.toLowerCase().includes("weekdays")) {
+  const availabilityText = listing.availability?.toLowerCase() || "";
+  const weekdaysOnly = availabilityText.includes("weekday") &&
+    !availabilityText.includes("weekend") &&
+    !availabilityText.includes("anytime");
+  if (weekdaysOnly) {
     const pickupDay = new Date(`${pickupDate}T12:00:00`).getDay();
     if (pickupDay === 0 || pickupDay === 6) throw new Error("This listing is available on weekdays only.");
   }
@@ -74,8 +100,8 @@ export function createRequest(state, borrowerId, input) {
     throw new Error("Those dates overlap an approved booking. Choose different dates.");
   }
   if (!["borrow", "rent"].includes(requestMode) ||
-      (requestMode === "rent" && listing.mode !== "rent") ||
-      (requestMode === "borrow" && listing.mode !== "borrow")) {
+      (requestMode === "rent" && !["rent", "both"].includes(listing.mode)) ||
+      (requestMode === "borrow" && !["borrow", "both"].includes(listing.mode))) {
     throw new Error("This listing does not support the selected borrowing mode.");
   }
 
@@ -137,7 +163,7 @@ export function approveRequest(state, ownerId, requestId) {
     rentalFee: request.rentalFee,
     serviceFee: request.serviceFee,
     depositAmount: request.depositAmount,
-    depositStatus: request.depositAmount ? "Not processed" : "No deposit",
+    depositStatus: request.depositAmount ? "Not collected" : "No deposit",
     status: "approved",
     pickupCodes: null,
     returnCodes: null,
@@ -263,7 +289,7 @@ export function reportItemUnavailable(state, ownerId, bookingId, reason, decisio
 
   let transaction = state.transactions.find((item) => item.bookingId === booking.id);
   if (!transaction) transaction = createTransaction(state, booking, listing);
-  transaction.depositReleaseStatus = booking.depositAmount ? "Not processed" : "No deposit";
+  transaction.depositReleaseStatus = booking.depositAmount ? "Not collected" : "No deposit";
   const refund = recordUnavailabilityRefund(transaction, booking, cancellationReason);
   return { booking, listing, refund };
 }
@@ -303,6 +329,9 @@ export function completeChecklist(booking, phase, userId, checks, evidence = [],
   const exchange = booking[`${phase}Exchange`];
   if (!exchange.owner || !exchange.borrower) throw new Error("Both exchange codes must be confirmed first.");
   const allChecked = CHECKLIST_LABELS.every((_, index) => checks[index]);
+  if (options.requireEvidence && (!evidence || evidence.length === 0)) {
+    throw new Error("Add at least one clear photo as checklist evidence.");
+  }
   const ownerCondition = phase === "return" && role === "owner" &&
     ["acceptable", "damage", "missing-accessories"].includes(options.condition)
     ? options.condition
@@ -329,8 +358,8 @@ export function completeChecklist(booking, phase, userId, checks, evidence = [],
     booking.pickupAt = new Date().toISOString();
     booking.returnDeadline = `${booking.returnDate}T23:59:59`;
     booking.pickupPayment = {
-      rentalChargeStatus: "Not processed",
-      depositHoldStatus: booking.depositAmount ? "Not processed" : "No deposit",
+      rentalChargeStatus: "Not yet paid",
+      depositHoldStatus: booking.depositAmount ? "Not collected" : "No deposit",
       rentalAmount: booking.rentalFee,
       serviceFeeAmount: booking.serviceFee,
       depositAmount: booking.depositAmount,

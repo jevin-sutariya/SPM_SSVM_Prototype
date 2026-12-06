@@ -32,3 +32,27 @@ export function openDispute(state, booking, category, description, evidence = []
   setDepositStatus(state, booking, dispute.depositStatus);
   return dispute;
 }
+
+export function resolveDispute(state, actorId, disputeId, resolution, depositSplit = {}) {
+  const actor = state.users.find((user) => user.id === actorId);
+  if (!actor || !["support", "admin"].includes(actor.role)) {
+    throw new Error("Only authorized support staff can resolve disputes or release deposits.");
+  }
+  const dispute = state.disputes.find((entry) => entry.id === disputeId);
+  if (!dispute || dispute.status === "Resolved") {
+    throw new Error("This dispute is not available for resolution.");
+  }
+  const borrowerAmount = Math.max(0, Math.min(dispute.depositAmount, Number(depositSplit.borrowerAmount || dispute.depositAmount)));
+  const ownerAmount = Math.round((dispute.depositAmount - borrowerAmount) * 100) / 100;
+  dispute.status = "Resolved";
+  dispute.resolution = String(resolution || "").trim().slice(0, 1200);
+  dispute.depositSplit = { borrowerAmount, ownerAmount };
+  dispute.resolvedAt = new Date().toISOString();
+  dispute.resolvedBy = actorId;
+  const booking = state.bookings.find((entry) => entry.id === dispute.bookingId);
+  if (booking) {
+    booking.status = "done";
+    setDepositStatus(state, booking, "Held pending deposit decision");
+  }
+  return dispute;
+}

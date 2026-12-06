@@ -5,6 +5,7 @@ import {
   confirmExchange,
   createRequest,
   declineRequest,
+  agreeToEarlyExchange,
   getRole,
   reportItemUnavailable,
   startExchange,
@@ -20,12 +21,13 @@ import {
 import {
   calculateReturnSettlement,
   createTransaction,
+  calculatePaymentBreakdown,
   serviceFee,
   settleCleanReturn
 } from "../src/services/paymentService.js?qa=3";
 import { getTransactionsForUser } from "../src/services/transactionService.js";
 import { TransactionHistory } from "../src/pages/TransactionHistory.js?qa=1";
-import { openDispute } from "../src/services/disputeService.js?qa=2";
+import { openDispute, resolveDispute } from "../src/services/disputeService.js?qa=2";
 import { MyBookings } from "../src/pages/MyBookings.js";
 import { Receipt } from "../src/pages/Receipt.js";
 import { BookingDetails } from "../src/pages/BookingDetails.js";
@@ -36,6 +38,7 @@ import { Support } from "../src/pages/Disputes.js?qa=2";
 import { ConditionChecklist } from "../src/components/Checklist.js?qa=2";
 import { CHECKLIST_LABELS } from "../src/utils/constants.js";
 import { futureDate } from "../src/utils/dateUtils.js";
+import { Navbar } from "../src/components/Navbar.js";
 
 const results = [];
 const resultList = document.querySelector("[data-test-results]");
@@ -138,6 +141,18 @@ async function test(id, name, action) {
   }
 }
 
+await test("NOTIFY-SVG", "Render notification SVG and unread badge without text or emoji", () => {
+  const state = makeState();
+  state.currentUserId = "borrower";
+  state.notifications = [{ id: "n1", userId: "borrower", title: "Update", message: "Status changed", status: "Unread", createdAt: "2026-12-05" }];
+  const html = Navbar({ state, route: "browse" });
+  assert(html.includes('class="notification-button"'));
+  assert(html.includes('href="#svgrepo-133673"'));
+  assert(html.includes('class="notification-count">1</span>'));
+  assert(!html.includes(">Bell<"));
+  assert(!html.includes("🔔"));
+});
+
 await test("AUTH-001", "Register a valid account with normalized email and a password hash", async () => {
   const state = makeState();
   const user = await register(state, {
@@ -178,9 +193,9 @@ await test("AUTH-004", "Authenticate valid credentials and reject an incorrect p
 
 await test("AUTH-006", "Do not expose password changes without verified account recovery", () => {
   const html = PasswordReset();
-  assert(html.includes("Secure password recovery is not available"));
-  assert(!html.includes("<form"));
-  assert(!html.includes("type=\"password\""));
+  assert(html.includes("Email recovery is currently unavailable"));
+  assert(html.includes('data-form="reset-request"'));
+  assert(!html.includes('type="password"'));
 });
 
 await test("AUTH-005", "Require verified account status before listing or booking actions", () => {
@@ -205,6 +220,21 @@ await test("LIST-001", "Create a valid rental listing and compute a required dep
   assert(result.listing.ownerId === "owner");
   assert(result.listing.status === "active");
   assert(result.listing.deposit === 80);
+});
+
+await test("LIST-BOTH", "Allow both borrowing modes and category-specific listing data", () => {
+  const state = makeState();
+  const result = saveListing(state, "owner", {
+    name: "Science book", description: "Textbook", category: "Books",
+    condition: "Good", value: 80, mode: "both", price: 4, deposit: 20,
+    availability: "Weekends", pickup: "Library", images: ["photo-1", "photo-2"]
+  });
+  assert(result.listing.mode === "both");
+  assert(result.listing.images.length === 2);
+  const borrowRequest = createRequest(state, "borrower", {
+    listingId: result.listing.id, ...dates(), requestMode: "borrow"
+  });
+  assert(borrowRequest.rentalFee === 0);
 });
 
 await test("LIST-002", "Reject invalid amounts and missing required listing values", () => {
@@ -232,6 +262,124 @@ await test("LIST-004", "Pause, reactivate, and delete an owner's listing", () =>
   assert(toggleListing(state, "owner", "rental-camera").status === "paused");
   assert(toggleListing(state, "owner", "rental-camera").status === "active");
   assert(deleteListing(state, "owner", "rental-camera").status === "deleted");
+});
+
+await test("DEFECT-001", "Allow weekend pickup for listings explicitly available on weekdays and weekends", () => {
+  const state = makeState();
+  state.listings[0].availability = "Weekdays and weekends";
+  const saturday = new Date();
+  saturday.setDate(saturday.getDate() + ((6 - saturday.getDay() + 7) % 7 || 7));
+  const saturdayText = `${saturday.getFullYear()}-${String(saturday.getMonth() + 1).padStart(2, "0")}-${String(saturday.getDate()).padStart(2, "0")}`;
+  const sunday = new Date(saturday);
+  sunday.setDate(sunday.getDate() + 1);
+  const sundayText = `${sunday.getFullYear()}-${String(sunday.getMonth() + 1).padStart(2, "0")}-${String(sunday.getDate()).padStart(2, "0")}`;
+  assert(createRequest(state, "borrower", {
+    listingId: "rental-camera",
+    pickupDate: saturdayText,
+    returnDate: sundayText,
+    requestMode: "rent"
+  }).status === "pending");
+});
+
+await test("PAYMENT-BREAKDOWN", "Centralize rental, fee, deposit, payout, and dispute states", () => {
+  const listing = { price: 10, deposit: 20, mode: "rent" };
+  const booking = { rentalFee: 20, serviceFee: 2, depositAmount: 20, days: 2, status: "approved" };
+  const transaction = { rentalFee: 20, finalRentalFee: 20, serviceFee: 2, finalServiceFee: 2, depositAmount: 20, lateFee: 0, paymentStatus: "Not processed", ownerPayoutStatus: "Pending settlement" };
+  const breakdown = calculatePaymentBreakdown({ listing, booking, transaction });
+  assert(breakdown.rentalFee === 20);
+  assert(breakdown.serviceFee === 2);
+  assert(breakdown.depositAmount === 20);
+  assert(breakdown.checkoutTotal === 42);
+  assert(breakdown.ownerPayout === 18);
+
+  const disputed = calculatePaymentBreakdown({ listing, booking, transaction, dispute: { id: "dispute" } });
+  assert(disputed.depositStatus === "Held - dispute under review");
+});
+
+await test("ESTIMATE-DEPOSIT", "Include a security deposit in the estimated borrow/rent total", () => {
+  const state = makeState();
+  const request = createRequest(state, "borrower", {
+    listingId: "owner-free-item",
+    ...dates(4, 2),
+    requestMode: "borrow"
+  });
+  assert(request.rentalFee === 0);
+  assert(request.serviceFee === 0);
+  assert(request.depositAmount === 0);
+
+  const rentalRequest = createRequest(state, "borrower", {
+    listingId: "rental-camera",
+    ...dates(8, 2),
+    requestMode: "rent"
+  });
+  assert(rentalRequest.rentalFee + rentalRequest.serviceFee + rentalRequest.depositAmount === 122);
+
+  state.requests = [];
+  state.listings[1].deposit = 20;
+  const borrowingRequest = createRequest(state, "borrower", {
+    listingId: "owner-free-item",
+    ...dates(12, 2),
+    requestMode: "borrow"
+  });
+  assert(borrowingRequest.rentalFee + borrowingRequest.serviceFee + borrowingRequest.depositAmount === 20);
+});
+
+await test("DEFECT-002", "Charge one service fee to the borrower and deduct it once from the owner payout", () => {
+  const state = makeState();
+  const request = createRequest(state, "borrower", {
+    listingId: "rental-camera",
+    ...dates(4, 3),
+    requestMode: "rent"
+  });
+  assert(request.rentalFee === 30);
+  assert(request.serviceFee === 3);
+  assert(request.rentalFee + request.serviceFee === 33);
+});
+
+await test("DEFECT-003", "Include late fees in the owner settlement payout", () => {
+  const booking = {
+    pickupAt: "2030-01-01T10:00:00.000Z",
+    returnDeadline: "2030-01-05T10:00:00.000Z",
+    pickupDate: "2030-01-01",
+    returnDate: "2030-01-05",
+    days: 4,
+    rentalFee: 40,
+    serviceFee: 4,
+    depositAmount: 0
+  };
+  const state = { ...makeState(), bookings: [booking], transactions: [] };
+  booking.status = "returning";
+  booking.returnConfirmed = { owner: true, borrower: true };
+  createTransaction(state, booking, state.listings[0]);
+  settleCleanReturn(state, booking, new Date("2030-01-06T10:00:00.000Z"));
+  assert(state.transactions[0].lateFee === 15);
+  assert(state.transactions[0].ownerPayoutAmount === 51);
+});
+
+await test("DEFECT-005", "Restrict dispute administration and deposit release to authorized support staff", () => {
+  const state = makeState();
+  state.users.push({ id: "support", name: "Support", email: "support@example.edu", verification: "verified", role: "support" });
+  const booking = createApprovedBooking(state);
+  const dispute = openDispute(state, booking, "Item damaged", "Damage.");
+  state.currentUserId = "borrower";
+  assert(Support({ state }).includes("Restricted"));
+  state.currentUserId = "owner";
+  assert(Support({ state }).includes("Restricted"));
+  assertThrows(() => resolveDispute(state, "borrower", dispute.id, "Approved refund"), /authorized support/i);
+  assert(resolveDispute(state, "support", dispute.id, "Approved refund").status === "Resolved");
+});
+
+await test("SEARCH-ADVANCED", "Search without dates and reject invalid date ranges", () => {
+  const state = makeState();
+  const defaults = { query: "", category: "All categories", mode: "all", sort: "newest" };
+  assert(searchListings(state, "borrower", defaults).length >= 1);
+  const invalid = {
+    ...defaults,
+    pickupDate: futureDate(5),
+    returnDate: futureDate(3)
+  };
+  assert(searchListings(state, "borrower", invalid).length === 0);
+  assert(searchListings(state, "borrower", { ...defaults, pickupDate: futureDate(1) }).length >= 1);
 });
 
 await test("SEARCH-001", "Filter search by keyword, category, and lending mode while excluding own listings", () => {
@@ -369,10 +517,10 @@ await test("PICKUP-003", "Do not start a pickup exchange before owner approval",
   assertThrows(() => getRole({ ownerId: "owner", borrowerId: "borrower" }, "borrower-two"), /not a participant/i);
 });
 
-await test("PICKUP-005", "Do not start pickup before the selected rental date", () => {
+await test("PICKUP-005", "Start pickup early without a separate agreement", () => {
   const state = makeState();
   const booking = createApprovedBooking(state, "borrower", dates(1, 2));
-  assertThrows(() => startExchange(booking, "pickup"), /before the requested pickup date/i);
+  assert(startExchange(booking, "pickup").owner && startExchange(booking, "pickup").borrower);
 });
 
 await test("PICKUP-004", "Require both exchange confirmations and complete checklists before rental activation", () => {
@@ -388,8 +536,8 @@ await test("PICKUP-004", "Require both exchange confirmations and complete check
   assert(booking.status === "approved");
   completeChecklist(booking, "pickup", "borrower", allChecks());
   assert(booking.status === "active");
-  assert(booking.pickupPayment.rentalChargeStatus === "Not processed");
-  assert(booking.pickupPayment.depositHoldStatus === "Not processed");
+  assert(booking.pickupPayment.rentalChargeStatus === "Not yet paid");
+  assert(booking.pickupPayment.depositHoldStatus === "Not collected");
 });
 
 await test("RENTAL-001", "Show authenticated bookings only to their borrower or owner", () => {
@@ -409,6 +557,8 @@ await test("RETURN-001", "Complete pickup, return, and record a return settlemen
   completeCodes(booking, "pickup");
   completeChecklist(booking, "pickup", "owner", allChecks());
   completeChecklist(booking, "pickup", "borrower", allChecks());
+  agreeToEarlyExchange(booking, "return", "owner");
+  agreeToEarlyExchange(booking, "return", "borrower");
   startReturn(booking);
   completeCodes(booking, "return");
   completeChecklist(booking, "return", "owner", allChecks());
@@ -416,9 +566,23 @@ await test("RETURN-001", "Complete pickup, return, and record a return settlemen
   assert(result.bothConfirmed);
   settleCleanReturn(state, booking);
   assert(booking.status === "done");
-  assert(booking.depositStatus === "Not processed");
-  assert(state.transactions[0].paymentStatus === "Not processed");
-  assert(state.transactions[0].depositReleaseStatus === "Not processed");
+  assert(booking.depositStatus === "Pending settlement");
+  assert(state.transactions[0].paymentStatus === "Not yet paid");
+  assert(state.transactions[0].depositReleaseStatus === "Pending settlement");
+});
+
+await test("EARLY-RETURN", "Allow early return only after owner and borrower agree", () => {
+  const state = makeState();
+  const booking = createApprovedBooking(state);
+  completeCodes(booking, "pickup");
+  completeChecklist(booking, "pickup", "owner", allChecks());
+  completeChecklist(booking, "pickup", "borrower", allChecks());
+  assertThrows(() => startReturn(booking), /Early return requires agreement/i);
+  agreeToEarlyExchange(booking, "return", "owner");
+  assertThrows(() => startReturn(booking), /Early return requires agreement/i);
+  agreeToEarlyExchange(booking, "return", "borrower");
+  startReturn(booking);
+  assert(booking.status === "returning");
 });
 
 await test("RETURN-002", "Calculate early and late return fees at day boundaries", () => {
@@ -451,6 +615,8 @@ await test("RETURN-004", "Require both return checklist confirmations before set
   completeCodes(booking, "pickup");
   completeChecklist(booking, "pickup", "owner", allChecks());
   completeChecklist(booking, "pickup", "borrower", allChecks());
+  agreeToEarlyExchange(booking, "return", "owner");
+  agreeToEarlyExchange(booking, "return", "borrower");
   startReturn(booking);
   completeCodes(booking, "return");
   completeChecklist(booking, "return", "owner", allChecks());
@@ -466,6 +632,8 @@ await test("RETURN-005", "Allow both participants to submit incomplete checklist
   completeCodes(booking, "pickup");
   completeChecklist(booking, "pickup", "owner", allChecks());
   completeChecklist(booking, "pickup", "borrower", allChecks());
+  agreeToEarlyExchange(booking, "return", "owner");
+  agreeToEarlyExchange(booking, "return", "borrower");
   startReturn(booking);
   completeCodes(booking, "return");
   const partialChecks = [false, true, false, true];
@@ -492,7 +660,7 @@ await test("DISPUTE-001", "Open a dispute with evidence and mark its deposit pen
   const dispute = openDispute(state, booking, "Item damaged", "Visible damage on return.", ["image-data"]);
   assert(dispute.status === "Open" && dispute.evidence.includes("image-data"));
   assert(booking.status === "disputed" && booking.depositStatus === "Pending review");
-  assert(state.transactions[0].paymentStatus === "Not processed");
+  assert(state.transactions[0].paymentStatus === "Not yet paid");
 });
 
 await test("DISPUTE-002", "Keep case decisions unavailable until support access is authorized", () => {
@@ -501,7 +669,7 @@ await test("DISPUTE-002", "Keep case decisions unavailable until support access 
   openDispute(state, booking, "Item damaged", "Condition disagreement.");
   state.currentUserId = "borrower";
   const html = Support({ state });
-  assert(html.includes("unavailable until secure support staff access is configured"));
+  assert(html.includes("Restricted"));
   assert(!html.includes("data-action"));
   assert(!html.includes("Condition disagreement"));
 });
@@ -511,8 +679,8 @@ await test("HISTORY-005", "Render payment and deposit statuses as separate trans
   const booking = createApprovedBooking(state);
   createTransaction(state, booking, state.listings[0]);
   const html = TransactionHistory({ state: { ...state, currentUserId: "borrower" } });
-  assert(html.includes('<div class="summary-row"><span>Payment status</span><strong>Not processed</strong></div>'));
-  assert(html.includes('<div class="summary-row"><span>Deposit status</span><strong>Not processed</strong></div>'));
+  assert(html.includes('<div class="summary-row"><span>Payment status</span><strong>Not yet paid</strong></div>'));
+  assert(html.includes('<div class="summary-row"><span>Deposit status</span><strong>Not collected</strong></div>'));
   assert(!html.includes("Payment status: Not processed"));
 });
 
@@ -567,8 +735,8 @@ await test("UNAVAIL-002", "Cancel an approved booking and record a full, unproce
   assert(transaction.refundRecords[0].amounts.serviceFee === 2);
   assert(transaction.refundRecords[0].amounts.securityDeposit === 100);
   assert(transaction.refundStatus === "Not processed");
-  assert(transaction.paymentStatus === "Not processed");
-  assert(transaction.depositStatus === "Not processed");
+  assert(transaction.paymentStatus === "Not yet paid");
+  assert(transaction.depositStatus === "Not collected");
   state.currentUserId = "borrower";
   assert(MyBookings({ state }).includes("Booking cancelled by the owner."));
   assert(MyBookings({ state }).includes("Full refund estimate: $122.00 · Not processed."));
@@ -638,7 +806,7 @@ await test("UNAVAIL-004", "Resolve the item issue and resume other paused approv
   assert(request.unavailabilityResolvedAt);
   state.currentUserId = "borrower-two";
   assert(MyBookings({ state }).includes("The owner resolved the item issue."));
-  assertThrows(() => startExchange(second, "pickup"), /before the requested pickup date/i);
+  assert(startExchange(second, "pickup").owner && startExchange(second, "pickup").borrower);
 });
 
 for (const result of results) {

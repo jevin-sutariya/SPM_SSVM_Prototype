@@ -36,7 +36,15 @@ export function Disputes({ state }) {
     </article>`).join("")}</div>`;
 }
 
-export function Support() {
+export function Support({ state } = {}) {
+  const user = state?.users?.find((entry) => entry.id === state.currentUserId);
+  const authorized = user?.role === "support" || user?.role === "admin";
+  if (!authorized) {
+    return `<section class="card narrow-card">
+      <h1>Dispute review</h1>
+      <div class="notice warn">Restricted: this area is available only to authorized support staff.</div>
+    </section>`;
+  }
   return `<section class="card narrow-card">
     <h1>Dispute review</h1>
     <div class="notice warn">Dispute review is unavailable until secure support staff access is configured. Your case remains visible to the booking participants in My Disputes. BorrowIT does not hold funds.</div>

@@ -4,32 +4,133 @@ BorrowIT is a campus borrowing and rental marketplace for sharing useful items, 
 
 ## Run locally
 
-Python is the only required tool. From the project root, run:
+Python 3 is the only required runtime and there are no npm dependencies.
 
 ```powershell
-python -m http.server 8000
+python server.py
 ```
 
-Open [http://localhost:8000/](http://localhost:8000/) in a browser. ES modules and browser password hashing require serving the app over localhost; do not open `index.html` directly with `file://`.
+Open [http://localhost:8000/](http://localhost:8000/). The server provides both the
+static frontend and the shared BorrowIT API. `BorrowIT.html` redirects to `index.html`.
 
-There are no npm dependencies to install. `BorrowIT.html` redirects to `index.html`.
+Demo accounts:
 
-## Application structure
+- Owner: `owner@borrowit.demo` / `BorrowIT1`
+- Borrower: `borrower@borrowit.demo` / `BorrowIT1`
+- Administrator/reviewer: `admin@borrowit.demo` / `BorrowIT1`
+
+## Application architecture
+
+The frontend remains a vanilla JavaScript ES-module application with the existing
+BorrowIT visual design. The Python server adds a shared SQLite source of truth,
+password-hash-based account authentication, HttpOnly sessions, and provider
+boundary endpoints.
+
+Frontend:
 
 - `src/main.js` — routing, initialization, and delegated UI events
 - `src/pages/` — page renderers for listings, bookings, pickup, return, disputes, and account screens
 - `src/components/` — shared navigation, item cards, status badges, checklists, and notifications
-- `src/services/` — browser persistence, account access, listings, bookings, cost calculations, verification state, and disputes
+- `src/services/` — API/local persistence fallback, account access, listings, bookings, cost calculations, verification state, and disputes
 - `src/data/` — initial campus members and listings
 - `src/utils/` — constants, dates, validation, escaping, and image processing
 - `src/styles/` — shared design tokens, layout, and component styles
 
-## Current service availability
+Backend:
 
-BorrowIT currently runs entirely in the browser. App data is stored in browser storage and is not shared across devices or sent to a server. Password hashes are also stored in browser storage; this is not a production authentication system.
+- `server.py` — static server, SQLite persistence, sessions, auth, provider configuration boundaries
+- `data/borrowit.db` — shared application database (created automatically)
 
-Identity verification is not connected to a verification provider. The identity page explains the intended ID and selfie requirements but does not collect or transmit documents. Verification status is not confirmed by an external service.
+Database and configuration:
 
-Booking costs, service fees, deposits, late fees, and settlement amounts are estimates. BorrowIT does not process payments, deposit authorizations, owner payouts, or refunds. Dispute decisions are recorded locally and do not move funds.
+- Set `BORROWIT_DB_PATH` to change the SQLite file location.
+- Set `BORROWIT_PORT` to change the listening port (default `8000`).
+- Set `STRIPE_SECRET_KEY` to enable a Stripe payment integration boundary. Do not use or log raw card/CVV values.
+- Set `IDENTITY_PROVIDER` and `IDENTITY_PROVIDER_API_KEY` for a hosted identity verification provider.
+- Set an email/recovery-provider environment configuration before enabling password reset.
 
-Checklist photos are resized and stored in browser storage. Offline checklist changes remain on the device; they are not synchronized to a server.
+## External provider setup
+
+The application does not claim that payment, identity, payout, refund, deposit,
+or password-recovery operations succeeded when no provider confirms them.
+
+- **Payments/bank accounts:** provider credentials are currently unavailable.
+  The API exposes only provider configuration and hosted-tokenization boundaries.
+  Raw card numbers, CVVs, and bank credentials must never be sent to this server.
+- **Identity verification:** provider credentials are unavailable. The UI does not
+  collect identity documents or selfies.
+- **Password reset:** no email/recovery provider is configured.
+- **Deployment/HTTPS:** run behind a reverse proxy for production HTTPS before
+  exposing sessions outside localhost.
+
+## Demo data and responsive UI
+
+The server startup migration adds deterministic demo users and listings when
+they are missing. Demo accounts use `BorrowIT1`. An administrator can call
+`POST /api/admin/seed` after login to add repeatable demo messages and
+notifications.
+
+The redesigned header includes a profile avatar, notification dropdown,
+mobile navigation, notification counts, and logout. Browse supports optional
+date, location, price, condition, category, mode, and sorting controls.
+
+New registrations enter mandatory email and identity onboarding. Identity
+submissions remain Pending Review until an authorized reviewer acts. A
+submitted selfie becomes the default profile picture. Draft identity metadata
+can be resumed from the server.
+
+The payment page uses full-card-entry prototype fields but tokenizes them
+server-side into masked, simulated card records. Raw card numbers and CVV
+values are not persisted or returned. Profile navigation supports direct
+section hashes such as `#/profile/profile-payments`.
+
+Payment summaries use a shared breakdown: rental fee, configured 10% service
+fee on positive rental fees, refundable security deposit, applicable late fee,
+checkout total, and owner payout. Deposits are not owner income. Real provider
+states remain unavailable in the demo; pending charges, deposits, refunds, and
+settlements are identified as such rather than as completed money movement.
+
+Identity submissions enter Pending Review and are automatically changed to the
+demo-verified state after 60 seconds. This is a controlled manual/demo review
+simulation, not government or biometric verification. Account deletion requests
+use a 30-day server retention period and remain blocked by outstanding
+obligations.
+
+## Testing
+
+Open:
+
+```text
+http://localhost:8000/tests/browser-test-runner.html
+```
+
+The test page executes the BorrowIT service and regression suite in a real
+browser. The summary must read with zero failed tests.
+
+Backend smoke checks:
+
+```powershell
+curl.exe -sS http://localhost:8000/api/health
+Invoke-RestMethod -Uri http://localhost:8000/api/auth/login -Method Post -ContentType "application/json" -Body '{"email":"borrower@borrowit.demo","password":"BorrowIT1"}'
+```
+Server endpoint tests:
+
+```powershell
+python -m unittest tests/test_server.py
+```
+
+Database migrations and backups:
+
+- `server.py` creates `app_state`, `sessions`, and feature tables automatically.
+- Back up the configured SQLite file plus uploaded evidence storage as a consistent pair.
+- The application uses SQLite WAL mode. Stop the server before copying a backup, or use SQLite online-backup tooling.
+- Retained transaction/dispute/audit records are scheduled separately from profile deletion.
+
+## Current limitations
+
+- Browser local storage remains an offline/local fallback only; the server API
+  and SQLite database are the shared source of truth.
+- Checklist photos are resized locally and remain device-local unless a shared
+  evidence upload provider is configured.
+- Real payments, bank payouts, identity review, and email recovery need external
+  provider credentials and hosted/provider-specific implementation.

@@ -25,17 +25,25 @@ export function modeLabel(mode) {
 }
 
 export function paymentStatusLabel(status) {
-  if (!status || /simulat|charg|paid|refund|transfer|settled|recorded/i.test(status)) return "Not processed";
+  if (!status || /not processed|pending|simulation/i.test(status)) return "Not yet paid";
+  if (/failed/i.test(status)) return "Payment failed";
+  if (/refund/i.test(status)) return "Refunded";
+  if (/paid|completed|captured|authorized/i.test(status)) return status;
   return status;
 }
 
 export function depositStatusLabel(status) {
   if (/^no deposit$/i.test(status || "")) return "No deposit";
   if (/pending review/i.test(status)) return "Pending review";
-  return "Not processed";
+  if (/held/i.test(status)) return "Held";
+  if (/refund/i.test(status)) return "Refunded";
+  if (/release/i.test(status)) return "Released";
+  if (!status || /not processed|not collected/i.test(status)) return "Not collected";
+  return status;
 }
 
 export function payoutStatusLabel(status) {
   if (/held pending dispute/i.test(status)) return "Pending dispute review";
-  return "Not processed";
+  if (!status || /pending|not processed/i.test(status)) return "Pending settlement";
+  return status;
 }

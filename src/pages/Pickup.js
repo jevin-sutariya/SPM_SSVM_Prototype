@@ -18,6 +18,6 @@ export function Pickup({ state, bookingId }) {
       ${ExchangeCodes(booking, "pickup", role)}
       ${ConditionChecklist(booking, "pickup", role)}
       ${booking.status === "active" ? `<div class="notice good">Pickup complete. The rental is active.</div><a class="btn teal" href="#/active/${encodeURIComponent(booking.id)}">Open active booking</a>` : ""}
-      ${booking.pickupPayment ? `<div class="notice">Pickup is confirmed. Payment status: <b>Not processed</b>. No rental fee has been charged and no deposit has been authorized.</div>` : ""}
+      ${booking.pickupPayment ? `<div class="notice">Pickup is confirmed. Payment status: <b>Not yet paid</b>. No real rental fee has been charged and no real deposit has been collected.</div>` : ""}
     </section>`;
 }
