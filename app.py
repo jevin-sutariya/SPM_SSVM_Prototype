@@ -9,7 +9,6 @@ import html
 from urllib.parse import urlparse
 
 import streamlit as st
-import streamlit.components.v1 as components
 
 from config import settings
 
@@ -54,16 +53,31 @@ def main():
         """
         <style>
         [data-testid="stHeader"], [data-testid="stToolbar"] { display: none; }
-        [data-testid="stAppViewContainer"] > .main { padding: 0; }
-        .borrowit-frame { width: 100%; height: calc(100vh - 1rem); border: 0; display: block; }
+        [data-testid="stAppViewContainer"],
+        [data-testid="stAppViewContainer"] > .main,
+        [data-testid="stAppViewContainer"] > .main > .block-container {
+            width: 100%;
+            max-width: none;
+            min-width: 0;
+            padding: 0;
+            margin: 0;
+        }
+        .borrowit-frame {
+            display: block;
+            width: 100%;
+            height: 100vh;
+            min-height: 680px;
+            border: 0;
+            margin: 0;
+            padding: 0;
+        }
         </style>
         """,
         unsafe_allow_html=True,
     )
-    components.html(
-        f'<iframe class="borrowit-frame" title="BorrowIT" src="{html.escape(origin)}/index.html"></iframe>',
-        height=900,
-        scrolling=True,
+    st.markdown(
+        f'<iframe class="borrowit-frame" title="BorrowIT" src="{html.escape(origin, quote=True)}/index.html" allow="camera; microphone" loading="eager"></iframe>',
+        unsafe_allow_html=True,
     )
 
 
