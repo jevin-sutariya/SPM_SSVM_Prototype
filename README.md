@@ -77,6 +77,11 @@ Hosted mode rejects SQLite and placeholder PostgreSQL credentials instead of
 silently switching databases. Local development loads `.env` after process
 environment variables and supports either SQLite or a reachable PostgreSQL URL.
 
+For a Render backend, set `APP_ENV=streamlit`, `DATABASE_TYPE=postgres`, and the
+real linked PostgreSQL `DATABASE_URL` in the Render service environment. Render
+provides `PORT`; do not set `DATABASE_TYPE=database_type`. Rotate any database
+password that was previously placed in a committed example file.
+
 ## External provider setup
 
 The application does not claim that payment, identity, payout, refund, deposit,

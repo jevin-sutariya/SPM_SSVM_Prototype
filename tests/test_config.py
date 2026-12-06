@@ -45,6 +45,11 @@ class ConfigurationTests(unittest.TestCase):
             with self.assertRaisesRegex(ConfigurationError, "requires DATABASE_TYPE=postgres"):
                 load_settings(secret_values={"APP_ENV": "streamlit", "DATABASE_TYPE": "sqlite"})
 
+    def test_reject_render_database_type_placeholder(self):
+        with patch.dict(os.environ, {}, clear=True):
+            with self.assertRaisesRegex(ConfigurationError, "still a placeholder"):
+                load_settings(secret_values={"APP_ENV": "streamlit", "DATABASE_TYPE": "database_type"})
+
 
 if __name__ == "__main__":
     unittest.main()

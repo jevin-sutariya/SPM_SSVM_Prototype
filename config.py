@@ -53,6 +53,11 @@ def _setting(name, default="", dotenv=None, secrets=None):
 
 
 def _validate_database(database_type, database_url, app_env):
+    if database_type in ("database_type", "your_database_type", "<database_type>"):
+        raise ConfigurationError(
+            "DATABASE_TYPE is still a placeholder. Set it to 'postgres' for the Render "
+            "backend or 'sqlite' for local development."
+        )
     if database_type not in ("sqlite", "postgres"):
         raise ConfigurationError(
             f"Unsupported DATABASE_TYPE={database_type!r}. Use 'sqlite' or 'postgres'."

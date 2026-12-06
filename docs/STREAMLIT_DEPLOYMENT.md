@@ -37,6 +37,22 @@ python notification_worker.py
 
 Use `DATABASE_TYPE=sqlite` and `BORROWIT_DB_PATH=data/borrowit.db` for local persistence. Existing SQLite records are retained. The migration `offline-operations-v1` adds the idempotency table without replacing application state.
 
+## Render backend configuration
+
+For a Render service running `python server.py`, set these service environment variables:
+
+```text
+APP_ENV=streamlit
+DATABASE_TYPE=postgres
+DATABASE_URL=<the complete connection string from the linked Render PostgreSQL database>
+NOTIFICATION_SCHEDULER_ENABLED=false
+```
+
+Render supplies `PORT`; do not set `DATABASE_TYPE=database_type` or copy the
+placeholder values from an example URL. The backend rejects those values before
+opening a connection. If a real password was ever committed to `.env.example`,
+rotate it in the PostgreSQL provider and update the Render environment variable.
+
 ## Streamlit Community Cloud
 
 1. Deploy the existing `server.py` application as an independent HTTPS service. It serves `index.html`, `src/`, and `/api/*`.
