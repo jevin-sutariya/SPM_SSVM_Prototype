@@ -143,13 +143,13 @@ button { cursor: pointer; }
   .mobile-account { display: flex; align-items: center; gap: 10px; padding: 6px; }
   .desktop-nav { display: none; }
   .mobile-nav {
-    display: none !important;
+    display: grid !important;
     z-index: 10;
     left: 0;
     right: 0;
     bottom: 0;
     display: grid;
-    grid-template-columns: repeat(4, minmax(0, 1fr));
+    grid-template-columns: repeat(5, minmax(0, 1fr));
     gap: 5px;
     max-width: none;
     margin: 0;

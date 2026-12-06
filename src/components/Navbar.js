@@ -40,6 +40,7 @@ export function Navbar({ state, route, onboarding = false }) {
     { route: "browse", label: "Browse" },
     { route: "bookings", label: "Bookings" },
     { route: "owner", label: "Owner" },
+    { route: "messages", label: "Messages" },
     { route: "profile", label: "Profile" }
   ];
   return `<header class="topbar">
