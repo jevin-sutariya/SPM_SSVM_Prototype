@@ -40,8 +40,8 @@ export function Navbar({ state, route, onboarding = false }) {
     { route: "browse", label: "Browse" },
     { route: "bookings", label: "Bookings" },
     { route: "owner", label: "Owner" },
-    { route: "messages", label: "Messages" },
-    { route: "profile", label: "Profile" }
+    { route: "profile", label: "Profile" },
+    { route: "messages", label: "Messages" }
   ];
   return `<header class="topbar">
       <a class="brand-link" href="#/browse"><span class="brand">BorrowIT</span><span class="tagline">Trusted sharing on campus</span></a>

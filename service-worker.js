@@ -1,4 +1,4 @@
-const CACHE_NAME = "borrowit-v11-shell-v36";
+const CACHE_NAME = "borrowit-v11-shell-v37";
 const APP_FILES = [
   "./",
   "./index.html",
