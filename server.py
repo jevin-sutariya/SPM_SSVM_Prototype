@@ -3,6 +3,7 @@ import hmac
 import json
 import mimetypes
 import os
+import re
 import secrets
 import sqlite3
 import sys
@@ -88,6 +89,81 @@ def verify_password(password, salt_hex, digest_hex):
         return hmac.compare_digest(digest.hex(), digest_hex)
     except (ValueError, TypeError):
         return False
+
+
+def register_account(name, email, password):
+    name = str(name or "").strip()
+    email = str(email or "").strip().lower()
+    password = str(password or "")
+    if len(name) < 2 or len(name) > 80 or not re.fullmatch(r"[^@\s]+@[^@\s]+\.[^@\s]+", email):
+        raise ValueError("Enter a name and a valid email address.")
+    if len(password) < 8 or not re.search(r"[A-Za-z]", password) or not re.search(r"\d", password):
+        raise ValueError("Use at least 8 characters with at least one letter and one number.")
+
+    def create(state):
+        if any(str(user.get("email", "")).lower() == email for user in state["users"]):
+            raise ValueError("An account with that email already exists.")
+        salt, digest = password_hash(password)
+        user = {
+            "id": "user-" + secrets.token_hex(6), "name": name, "email": email,
+            "verification": "unverified", "verificationMethod": "", "role": "borrower",
+            "emailVerified": False, "initialIdentitySubmitted": False,
+            "onboardingCompleted": False, "passwordChanged": True,
+            "createdAt": now_iso(), "salt": salt, "hash": digest
+        }
+        state["users"].append(user)
+        return user
+
+    user = DB.update_state(create)
+    return user, DB.create_session(user["id"])
+
+
+def authenticate_account(email, password):
+    email = str(email or "").strip().lower()
+    state = DB.load()
+    user = next((row for row in state["users"] if str(row.get("email", "")).lower() == email), None)
+    if not user or not verify_password(str(password or ""), user.get("salt", ""), user.get("hash", "")):
+        return None, None
+    return user, DB.create_session(user["id"])
+
+
+def create_email_verification(user_id):
+    def issue(state):
+        user = next((row for row in state["users"] if row["id"] == user_id), None)
+        if not user:
+            raise ValueError("Account not found.")
+        token = secrets.token_urlsafe(32)
+        state.setdefault("emailVerificationTokens", [])
+        state["emailVerificationTokens"] = [row for row in state["emailVerificationTokens"] if row["userId"] != user_id]
+        state["emailVerificationTokens"].append({
+            "userId": user_id, "token": token,
+            "expiresAt": (datetime.now(timezone.utc) + timedelta(hours=24)).isoformat(),
+            "used": False, "createdAt": now_iso()
+        })
+        state.setdefault("capturedEmails", []).append({
+            "id": "email-" + secrets.token_hex(6), "to": user["email"],
+            "subject": "Verify your BorrowIT email", "status": "Captured",
+            "verificationLink": f"/api/auth/email/verify?token={token}", "createdAt": now_iso()
+        })
+        return token
+    return DB.update_state(issue)
+
+
+def verify_email_account(token):
+    def verify(state):
+        row = next((item for item in state.setdefault("emailVerificationTokens", []) if item["token"] == token and not item["used"]), None)
+        if not row:
+            raise ValueError("Verification token is invalid or already used.")
+        if datetime.now(timezone.utc) >= datetime.fromisoformat(row["expiresAt"]):
+            raise ValueError("Verification token has expired.")
+        user = next((item for item in state["users"] if item["id"] == row["userId"]), None)
+        if not user:
+            raise ValueError("Account not found.")
+        user["emailVerified"] = True
+        row["used"] = True
+        row["usedAt"] = now_iso()
+        return user
+    return DB.update_state(verify)
 
 def luhn_valid(number):
     digits = [int(character) for character in str(number) if character.isdigit()]
@@ -467,14 +543,18 @@ class BorrowITHandler(SimpleHTTPRequestHandler):
             cookie = cookies.SimpleCookie()
             cookie[SESSION_COOKIE] = set_cookie
             cookie[SESSION_COOKIE]["httponly"] = True
-            cookie[SESSION_COOKIE]["samesite"] = "Lax"
+            cookie[SESSION_COOKIE]["samesite"] = "None" if settings.app_env.lower() in ("streamlit", "production", "prod", "cloud") else "Lax"
+            if settings.app_env.lower() in ("streamlit", "production", "prod", "cloud"):
+                cookie[SESSION_COOKIE]["secure"] = True
             cookie[SESSION_COOKIE]["path"] = "/"
             self.send_header("Set-Cookie", cookie.output(header="").strip())
         if clear_cookie:
             cookie = cookies.SimpleCookie()
             cookie[SESSION_COOKIE] = ""
             cookie[SESSION_COOKIE]["httponly"] = True
-            cookie[SESSION_COOKIE]["samesite"] = "Lax"
+            cookie[SESSION_COOKIE]["samesite"] = "None" if settings.app_env.lower() in ("streamlit", "production", "prod", "cloud") else "Lax"
+            if settings.app_env.lower() in ("streamlit", "production", "prod", "cloud"):
+                cookie[SESSION_COOKIE]["secure"] = True
             cookie[SESSION_COOKIE]["path"] = "/"
             cookie[SESSION_COOKIE]["expires"] = "Thu, 01 Jan 1970 00:00:00 GMT"
             cookie[SESSION_COOKIE]["max-age"] = 0
@@ -760,34 +840,16 @@ class BorrowITHandler(SimpleHTTPRequestHandler):
                 DB.update_state(seed)
                 return self.send_json(200, {"ok": True})
             if path == "/api/auth/register":
-                name = str(body.get("name", "")).strip()
-                email = str(body.get("email", "")).strip().lower()
-                password = str(body.get("password", ""))
-                if len(name) > 80 or "@" not in email or len(password) < 8:
-                    return self.send_json(400, {"error": "Enter a name, valid email, and password of at least 8 characters."})
-                state = DB.load()
-                if any(str(user.get("email", "")).lower() == email for user in state["users"]):
-                    return self.send_json(409, {"error": "An account with that email already exists."})
-                salt, digest = password_hash(password)
-                user = {"id": "user-" + secrets.token_hex(6), "name": name, "email": email,
-                        "verification": "unverified", "verificationMethod": "", "role": "borrower",
-                        "emailVerified": False,
-                        "initialIdentitySubmitted": False, "onboardingCompleted": False,
-                        "passwordChanged": True, "createdAt": now_iso(),
-                        "salt": salt, "hash": digest}
-                state["users"].append(user)
-                DB.save(state)
-                token = DB.create_session(user["id"])
+                try:
+                    user, token = register_account(body.get("name"), body.get("email"), body.get("password"))
+                except ValueError as error:
+                    return self.send_json(409 if "already exists" in str(error) else 400, {"error": str(error)})
                 return self.send_json(201, {"ok": True, "user": {k: v for k, v in user.items() if k not in ("salt", "hash", "password")},
                                             "currentUserId": user["id"]}, set_cookie=token)
             if path == "/api/auth/login":
-                email = str(body.get("email", "")).strip().lower()
-                password = str(body.get("password", ""))
-                state = DB.load()
-                user = next((item for item in state["users"] if str(item.get("email", "")).lower() == email), None)
-                if not user or not verify_password(password, user.get("salt", ""), user.get("hash", "")):
+                user, token = authenticate_account(body.get("email"), body.get("password"))
+                if not user:
                     return self.send_json(401, {"error": "Email or password is incorrect."})
-                token = DB.create_session(user["id"])
                 safe = {k: v for k, v in user.items() if k not in ("salt", "hash", "password")}
                 return self.send_json(200, {"ok": True, "user": safe, "currentUserId": user["id"]}, set_cookie=token)
             if path == "/api/auth/logout":

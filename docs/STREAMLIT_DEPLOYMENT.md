@@ -2,7 +2,7 @@
 
 ## Architecture
 
-- `app.py` is the Streamlit client. It owns Streamlit session state and renders shared server data.
+- `app.py` is a Streamlit integration shell for the existing BorrowIT frontend. It does not duplicate login, booking, payment, or handover UI.
 - `server.py` remains the local HTTP/API service for the existing vanilla JavaScript client.
 - `database.py` selects the configured SQLite or PostgreSQL repository. The legacy JSON state document remains compatible while the migration table and idempotency records are stored server-side.
 - `src/services/offlineSyncService.js` stores handover operations in IndexedDB with a localStorage mirror and sends them to `/api/offline-sync` when connectivity returns.
@@ -39,11 +39,13 @@ Use `DATABASE_TYPE=sqlite` and `BORROWIT_DB_PATH=data/borrowit.db` for local per
 
 ## Streamlit Community Cloud
 
-1. Set the Streamlit entry point to `app.py`.
-2. Add secrets in the app settings. Do not commit `.streamlit/secrets.toml`.
-3. Use a hosted PostgreSQL database; the local filesystem is not a durable production database.
-4. Do not set `PORT` or `BORROWIT_PORT` for Streamlit Cloud.
-5. Run notifications from an external scheduler or worker service. Do not enable the in-process scheduler in Streamlit.
+1. Deploy the existing `server.py` application as an independent HTTPS service. It serves `index.html`, `src/`, and `/api/*`.
+2. Set the Streamlit entry point to `app.py`.
+3. Add secrets in the app settings. Do not commit `.streamlit/secrets.toml`.
+4. Set `API_BASE_URL` to the public URL of that existing BorrowIT server. Do not use `localhost`.
+5. Use a hosted PostgreSQL database for that backend; the Streamlit filesystem is not durable production storage.
+6. Do not set `PORT` or `BORROWIT_PORT` for Streamlit Cloud.
+7. Run notifications from an external scheduler or worker service. Do not enable the in-process scheduler in Streamlit.
 
 Example Streamlit secrets:
 
@@ -53,7 +55,7 @@ DATABASE_TYPE = "postgres"
 # Paste the complete connection string from your hosted PostgreSQL provider.
 # Do not leave placeholder values such as host, user, password, or database.
 DATABASE_URL = "postgresql://REAL_USER:REAL_PASSWORD@REAL_PROVIDER_HOST/REAL_DATABASE?sslmode=require"
-API_BASE_URL = ""
+API_BASE_URL = "https://borrowit-api.example.com"
 APP_BASE_URL = "https://spmssvmprototype-h7h2rzwupwbycvuhnl9qm5.streamlit.app/"
 STORAGE_PATH = "data/uploads"
 NOTIFICATION_SCHEDULER_ENABLED = "false"
@@ -67,7 +69,9 @@ EMAIL_PASSWORD = ""
 EMAIL_FROM = "iamjevinsutariya08@gmail.com"
 ```
 
-The application reads process environment variables first, then Streamlit Secrets,
+The Streamlit shell loads the existing application from `API_BASE_URL/index.html`.
+The browser therefore uses the existing routes, CSS, JavaScript services, local
+offline storage, and API authorization. The application reads process environment variables first, then Streamlit Secrets,
 then a local `.env` file. Streamlit Secrets should contain the real connection
 string, not the example above. The loader rejects placeholder hosts and refuses
 to initialize hosted deployments with SQLite. Credentials are never hardcoded.

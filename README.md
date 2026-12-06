@@ -13,7 +13,9 @@ python server.py
 Open [http://localhost:8000/](http://localhost:8000/). The server provides both the
 static frontend and the shared BorrowIT API. `BorrowIT.html` redirects to `index.html`.
 
-Streamlit is the hosted UI entry point:
+Streamlit is a hosted integration shell for the existing BorrowIT UI. Deploy
+the unchanged HTTP/API service separately and configure its public URL through
+`API_BASE_URL`:
 
 ```powershell
 pip install -r requirements.txt
@@ -49,7 +51,7 @@ Frontend:
 Backend:
 
 - `server.py` — static server, SQLite persistence, sessions, auth, provider configuration boundaries
-- `app.py` — Streamlit client entry point
+- `app.py` — Streamlit shell that embeds the existing `index.html` experience
 - `database.py` — SQLite/PostgreSQL repository selection
 - `config.py` — environment and Streamlit Secrets configuration
 - `migrations.py` — repeatable schema migration records and offline operation storage
@@ -65,9 +67,10 @@ Database and configuration:
 - Set `IDENTITY_PROVIDER` and `IDENTITY_PROVIDER_API_KEY` for a hosted identity verification provider.
 - Set an email/recovery-provider environment configuration before enabling password reset.
 
-For Streamlit Community Cloud, add `APP_ENV = "streamlit"`,
+For Streamlit Community Cloud, deploy `server.py` as a separate HTTPS API/static
+service, then add `APP_ENV = "streamlit"`,
 `DATABASE_TYPE = "postgres"`, and the complete provider-issued
-`DATABASE_URL` under **App settings → Secrets**. Replace the username,
+`DATABASE_URL` plus `API_BASE_URL` pointing to that service under **App settings → Secrets**. Replace the username,
 password, host, and database name with real values; do not paste the example
 URL containing `host`. Include `?sslmode=require` when required by the provider.
 Hosted mode rejects SQLite and placeholder PostgreSQL credentials instead of

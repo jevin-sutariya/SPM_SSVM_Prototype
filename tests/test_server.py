@@ -6,6 +6,7 @@ import tempfile
 import unittest
 import urllib.request
 import urllib.error
+import uuid
 from pathlib import Path
 
 
@@ -175,6 +176,50 @@ class ServerSmokeTests(unittest.TestCase):
         status, state, _ = self.request("/api/state", cookie=cookie)
         self.assertEqual(status, 200)
         self.assertNotIn("offlineOperations", state)
+
+    def test_registration_login_logout_email_verification_and_onboarding(self):
+        email = f"streamlit-{uuid.uuid4().hex[:10]}@example.edu"
+        status, body, cookie = self.request(
+            "/api/auth/register", "POST",
+            {"name": "Streamlit Member", "email": email, "password": "CampusPass8"},
+        )
+        self.assertEqual(status, 201)
+        self.assertEqual(body["user"]["email"], email)
+
+        status, duplicate, _ = self.request(
+            "/api/auth/register", "POST",
+            {"name": "Duplicate", "email": email, "password": "CampusPass8"},
+        )
+        self.assertEqual(status, 409)
+        self.assertIn("already exists", duplicate["error"])
+
+        status, _, _ = self.request("/api/auth/email/resend", "POST", {}, cookie)
+        self.assertEqual(status, 200)
+        status, state, _ = self.request("/api/state", cookie=cookie)
+        self.assertEqual(status, 200)
+        token = state["emailVerificationTokens"][-1]["token"]
+        status, verified, _ = self.request(f"/api/auth/email/verify?token={token}")
+        self.assertEqual(status, 200)
+        self.assertTrue(verified["emailVerified"])
+
+        status, submission, _ = self.request(
+            "/api/identity/submit", "POST",
+            {"fullName": "Streamlit Member", "documentType": "Passport",
+             "documentNumberLast4": "1234", "mockIdentity": True,
+             "documentFront": "data:image/png;base64,ZmFrZQ==",
+             "facePhoto": "data:image/png;base64,ZmFrZQ=="}, cookie,
+        )
+        self.assertEqual(status, 201)
+        self.assertEqual(submission["submission"]["status"], "Pending Review")
+
+        status, login_body, login_cookie = self.request(
+            "/api/auth/login", "POST",
+            {"email": email, "password": "CampusPass8"},
+        )
+        self.assertEqual(status, 200)
+        self.assertEqual(login_body["user"]["email"], email)
+        status, _, _ = self.request("/api/auth/logout", "POST", {}, login_cookie)
+        self.assertEqual(status, 200)
 
     def test_password_reset_requires_provider(self):
         status, body, _ = self.request(
