@@ -116,6 +116,7 @@ export function saveState(state) {
     return safe;
   });
   localStorage.setItem(STORE_KEY, JSON.stringify(sharedState));
+  if (!navigator.onLine || sessionStorage.getItem("borrowit-v11:offline-checklists") === "true") return;
   fetch("/api/state", {
     method: "PUT",
     credentials: "same-origin",

@@ -105,7 +105,12 @@ class ServerSmokeTests(unittest.TestCase):
         self.assertNotIn("cvv", body["method"])
 
     def test_identity_submission_requires_mock_identity(self):
-        cookie = self.login()
+        status, body, cookie = self.request(
+            "/api/auth/login",
+            "POST",
+            {"email": "admin@borrowit.demo", "password": "BorrowIT1"},
+        )
+        self.assertEqual(status, 200)
         status, body, _ = self.request(
             "/api/identity/submit",
             "POST",
@@ -155,6 +160,21 @@ class ServerSmokeTests(unittest.TestCase):
         )
         self.assertEqual(status, 400)
         self.assertIn("valid listing", body["error"].lower())
+
+    def test_offline_sync_validates_operations_and_redacts_queue_state(self):
+        cookie = self.login()
+        status, body, _ = self.request(
+            "/api/offline-sync",
+            "POST",
+            {"operations": [{"id": "offline-invalid-1", "bookingId": "missing", "phase": "return",
+                              "evidence": ["data:image/png;base64,private"]}]},
+            cookie,
+        )
+        self.assertEqual(status, 200)
+        self.assertEqual(body["results"][0]["status"], "failed")
+        status, state, _ = self.request("/api/state", cookie=cookie)
+        self.assertEqual(status, 200)
+        self.assertNotIn("offlineOperations", state)
 
     def test_password_reset_requires_provider(self):
         status, body, _ = self.request(

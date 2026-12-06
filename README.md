@@ -13,6 +13,16 @@ python server.py
 Open [http://localhost:8000/](http://localhost:8000/). The server provides both the
 static frontend and the shared BorrowIT API. `BorrowIT.html` redirects to `index.html`.
 
+Streamlit is the hosted UI entry point:
+
+```powershell
+pip install -r requirements.txt
+streamlit run app.py
+```
+
+Streamlit does not start the legacy HTTP server or a background scheduler. See
+[docs/STREAMLIT_DEPLOYMENT.md](docs/STREAMLIT_DEPLOYMENT.md) for deployment setup.
+
 Demo accounts:
 
 - Owner: `owner@borrowit.demo` / `BorrowIT1`
@@ -39,12 +49,18 @@ Frontend:
 Backend:
 
 - `server.py` — static server, SQLite persistence, sessions, auth, provider configuration boundaries
-- `data/borrowit.db` — shared application database (created automatically)
+- `app.py` — Streamlit client entry point
+- `database.py` — SQLite/PostgreSQL repository selection
+- `config.py` — environment and Streamlit Secrets configuration
+- `migrations.py` — repeatable schema migration records and offline operation storage
+- `notification_worker.py` — optional external scheduler process
+- `data/borrowit.db` — local shared application database (created automatically)
 
 Database and configuration:
 
+- Set `DATABASE_TYPE=postgres` and `DATABASE_URL` for hosted PostgreSQL. Never put credentials in source code.
 - Set `BORROWIT_DB_PATH` to change the SQLite file location.
-- Set `BORROWIT_PORT` to change the listening port (default `8000`).
+- Set `BORROWIT_PORT` or `PORT` to change the local API listening port (default `8000`). Streamlit Cloud manages its own port.
 - Set `STRIPE_SECRET_KEY` to enable a Stripe payment integration boundary. Do not use or log raw card/CVV values.
 - Set `IDENTITY_PROVIDER` and `IDENTITY_PROVIDER_API_KEY` for a hosted identity verification provider.
 - Set an email/recovery-provider environment configuration before enabling password reset.
@@ -128,10 +144,9 @@ Database migrations and backups:
 
 ## Current limitations
 
-- Browser local storage remains an offline/local fallback only; the server API
-  and SQLite database are the shared source of truth.
-- Checklist photos are resized locally and remain device-local unless a shared
-  evidence upload provider is configured.
+- Browser local storage remains a compatibility mirror; the server API and configured database are the shared source of truth.
+- Pickup and return operations are queued in IndexedDB and marked synchronized only after server validation. Failed operations remain queued for retry.
+- Checklist evidence is resized locally and sent with queued operations. Production deployments should configure private object storage.
 - Real payments, bank payouts, identity review, and email recovery need external
   provider credentials and hosted/provider-specific implementation.
 

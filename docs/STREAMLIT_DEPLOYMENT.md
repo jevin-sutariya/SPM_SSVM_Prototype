@@ -1,0 +1,89 @@
+# BorrowIT deployment
+
+## Architecture
+
+- `app.py` is the Streamlit client. It owns Streamlit session state and renders shared server data.
+- `server.py` remains the local HTTP/API service for the existing vanilla JavaScript client.
+- `database.py` selects the configured SQLite or PostgreSQL repository. The legacy JSON state document remains compatible while the migration table and idempotency records are stored server-side.
+- `src/services/offlineSyncService.js` stores handover operations in IndexedDB with a localStorage mirror and sends them to `/api/offline-sync` when connectivity returns.
+- `notification_worker.py` is an external scheduler process. Streamlit reruns never start it.
+
+The server/API is authoritative. A locally queued handover is provisional until the server validates and acknowledges it.
+
+## Local development
+
+```powershell
+python -m venv .venv
+.\.venv\Scripts\Activate.ps1
+pip install -r requirements.txt
+Copy-Item .env.example .env
+streamlit run app.py
+```
+
+For the existing browser client, run the API/static server separately:
+
+```powershell
+python server.py
+```
+
+Then open `http://localhost:8000/`. Do not run both processes on the same port.
+
+To run notifications locally in a separate process:
+
+```powershell
+$env:NOTIFICATION_SCHEDULER_ENABLED="true"
+python notification_worker.py
+```
+
+Use `DATABASE_TYPE=sqlite` and `BORROWIT_DB_PATH=data/borrowit.db` for local persistence. Existing SQLite records are retained. The migration `offline-operations-v1` adds the idempotency table without replacing application state.
+
+## Streamlit Community Cloud
+
+1. Set the Streamlit entry point to `app.py`.
+2. Add secrets in the app settings. Do not commit `.streamlit/secrets.toml`.
+3. Use a hosted PostgreSQL database; the local filesystem is not a durable production database.
+4. Do not set `PORT` or `BORROWIT_PORT` for Streamlit Cloud.
+5. Run notifications from an external scheduler or worker service. Do not enable the in-process scheduler in Streamlit.
+
+Example Streamlit secrets:
+
+```toml
+APP_ENV = "streamlit"
+DATABASE_TYPE = "postgres"
+DATABASE_URL = "postgresql://user:password@host/database?sslmode=require"
+API_BASE_URL = ""
+APP_BASE_URL = "https://your-app.streamlit.app"
+STORAGE_PATH = "data/uploads"
+NOTIFICATION_SCHEDULER_ENABLED = "false"
+STRIPE_SECRET_KEY = ""
+IDENTITY_PROVIDER = ""
+IDENTITY_PROVIDER_API_KEY = ""
+EMAIL_HOST = ""
+EMAIL_PORT = "587"
+EMAIL_USERNAME = ""
+EMAIL_PASSWORD = ""
+EMAIL_FROM = "BorrowIT <no-reply@example.com>"
+```
+
+The application reads environment variables first and then Streamlit secrets. Credentials are never hardcoded. Payment, identity, email, and private evidence storage still require a real provider configuration before production use.
+
+## Offline handover synchronization
+
+The browser creates a unique operation ID for each code exchange or checklist action and stores it in IndexedDB. A localStorage mirror supports browsers without IndexedDB. Reconnection posts pending operations to `/api/offline-sync`; the server checks session authorization, booking status, phase, code, checklist values, and duplicate operation IDs in a database transaction boundary. Successful operations are marked synchronized. Failed operations remain queued with an error and retry count.
+
+The current browser flow queues resized evidence data for supported checklist actions. It does not queue identity documents or payment credentials. Conflicting or stale operations are rejected by the server and are not silently merged.
+
+## Database and migrations
+
+`config.py` loads `APP_ENV`, `DATABASE_TYPE`, `DATABASE_URL`, storage, email, provider, and port settings. `migrations.py` records schema changes. SQLite is retained for local development; PostgreSQL uses `psycopg` in `database.py`. Back up SQLite with SQLite online-backup tooling, and use hosted PostgreSQL backups for Streamlit deployment.
+
+## Validation
+
+```powershell
+python -m py_compile server.py app.py config.py database.py migrations.py notification_worker.py
+python -m unittest -v tests/test_server.py
+python server.py
+streamlit run app.py
+```
+
+A browser is required for the existing browser regression page at `http://localhost:8000/tests/browser-test-runner.html`. Streamlit Cloud startup additionally requires a reachable PostgreSQL URL and secrets configured in the deployment settings.

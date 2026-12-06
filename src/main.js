@@ -506,6 +506,7 @@ async function submitForm(form, submitter) {
           phase: form.dataset.phase,
           role: exchangeResult.role,
           type: "code-exchange",
+          enteredCode: value("code"),
           evidenceCount: 0
         });
       }
@@ -521,6 +522,7 @@ async function submitForm(form, submitter) {
         throw new Error("Booking not found or you do not have access.");
       }
       const phase = form.dataset.phase;
+      const offlineHandover = !navigator.onLine || isOfflineChecklistEnabled();
       const checks = {};
       CHECKLIST_LABELS.forEach((_, index) => {
         checks[index] = data.get(`check-${index}`) === "on";
@@ -532,7 +534,7 @@ async function submitForm(form, submitter) {
         returnNotes: value("returnNotes"),
         requireEvidence: true
       });
-      if (!navigator.onLine || isOfflineChecklistEnabled()) {
+      if (offlineHandover) {
         queueOfflineChecklist({
           bookingId: booking.id,
           phase,
@@ -540,8 +542,10 @@ async function submitForm(form, submitter) {
           checks,
           pickupNotes: phase === "pickup" ? value("pickupNotes") : "",
           returnNotes: phase === "return" ? value("returnNotes") : "",
+          evidence,
           evidenceCount: evidence.length
         });
+        if (phase === "pickup" && result.bothConfirmed) booking.status = "approved";
       }
       if (result.damageReported) {
         const category = booking.condition === "missing-accessories" ? "Missing accessories" : "Item damaged";
@@ -551,7 +555,7 @@ async function submitForm(form, submitter) {
         showToast("Dispute opened and pending review. No funds are held.");
         return;
       }
-      if (phase === "return" && result.bothConfirmed) {
+      if (phase === "return" && result.bothConfirmed && !offlineHandover) {
         const openDispute = state.disputes.find((item) =>
           item.bookingId === booking.id && item.status !== "Resolved"
         );
@@ -895,8 +899,11 @@ function handleClick(event) {
     if (nextOffline) sessionStorage.setItem(OFFLINE_CHECKLIST_KEY, "true");
     else sessionStorage.removeItem(OFFLINE_CHECKLIST_KEY);
     if (!nextOffline) {
-      const result = syncOfflineQueue(false);
-      if (result.synced) showToast(`${result.synced} checklist change${result.synced === 1 ? "" : "s"} are available in this browser.`);
+      syncOfflineQueue(false).then((result) => {
+        if (result.synced) showToast(`${result.synced} offline change${result.synced === 1 ? "" : "s"} synchronized.`);
+        if (result.failed) showToast(`${result.failed} offline change${result.failed === 1 ? "" : "s"} still need attention.`);
+        render();
+      });
     }
     saveAndRender(nextOffline ? "Offline checklist support enabled." : "Online mode resumed. Changes remain saved in this browser.");
   }
@@ -1181,6 +1188,11 @@ async function initialize() {
     window.addEventListener("online", () => {
       updateConnectivityStatus();
       showToast("You are back online. Checklist changes remain saved in this browser.");
+      syncOfflineQueue(false).then((result) => {
+        if (result.synced) showToast(`${result.synced} offline change${result.synced === 1 ? "" : "s"} synchronized.`);
+        if (result.failed) showToast(`${result.failed} offline change${result.failed === 1 ? "" : "s"} failed validation and remain queued.`);
+        render();
+      });
     });
     if ("serviceWorker" in navigator) {
       navigator.serviceWorker.register("./service-worker.js").catch((error) => {

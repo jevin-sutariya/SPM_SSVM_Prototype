@@ -12,11 +12,14 @@ from http import cookies
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import unquote, urlparse
+from config import settings
+from database import create_database
+from migrations import apply_sqlite_migrations
 
 ROOT = Path(__file__).resolve().parent
 DATA_DIR = ROOT / "data"
-DB_PATH = Path(os.environ.get("BORROWIT_DB_PATH", DATA_DIR / "borrowit.db"))
-PORT = int(os.environ.get("BORROWIT_PORT", "8000"))
+DB_PATH = settings.db_path
+PORT = settings.port
 SESSION_COOKIE = "borrowit_session"
 
 
@@ -197,6 +200,7 @@ class Database:
             created_at TEXT NOT NULL
         )""")
         self.create_feature_tables()
+        apply_sqlite_migrations(self.conn)
         self.conn.commit()
         row = self.conn.execute("SELECT state_json FROM app_state WHERE id = 1").fetchone()
         if not row:
@@ -363,7 +367,7 @@ class Database:
             self.conn.commit()
 
 
-DB = Database(DB_PATH)
+DB = create_database(DB_PATH, settings.database_url, settings.database_type)
 
 def onboarding_incomplete(user):
     return bool(user and not user.get("onboardingCompleted"))
@@ -379,7 +383,7 @@ def create_notification(state, user_id, kind, title, message, key):
         "kind": kind,
         "title": title,
         "message": message,
-        "status": "Captured locally" if not os.environ.get("SMTP_HOST") else "Pending delivery",
+        "status": "Captured locally" if not settings.smtp_host else "Pending delivery",
         "createdAt": now_iso(),
         "sentAt": None
     })
@@ -537,6 +541,7 @@ class BorrowITHandler(SimpleHTTPRequestHandler):
                     {key: value for key, value in row.items() if key != "providerToken"}
                     for row in state["bankAccounts"]
                 ]
+                state.pop("offlineOperations", None)
             state["users"] = [
                 {key: value for key, value in user.items() if key not in ("salt", "hash", "password")}
                 for user in state["users"]
@@ -544,13 +549,13 @@ class BorrowITHandler(SimpleHTTPRequestHandler):
             return self.send_json(200, state)
         if path == "/api/payment/config":
             return self.send_json(200, {
-                "providerConfigured": bool(os.environ.get("STRIPE_SECRET_KEY")),
+                "providerConfigured": bool(settings.stripe_secret_key),
                 "provider": "Stripe"
             })
         if path == "/api/identity/config":
             return self.send_json(200, {
-                "providerConfigured": bool(os.environ.get("IDENTITY_PROVIDER_API_KEY")),
-                "provider": os.environ.get("IDENTITY_PROVIDER", "")
+                "providerConfigured": bool(settings.identity_provider_api_key),
+                "provider": settings.identity_provider
             })
         if path == "/api/identity/submissions":
             user_id, user, state = self.current_user()
@@ -663,6 +668,73 @@ class BorrowITHandler(SimpleHTTPRequestHandler):
             _, onboard_user, _ = self.current_user()
             if onboarding_incomplete(onboard_user) and path not in allowed_during_onboarding:
                 return self.send_json(403, {"error": "Complete identity submission before using application features."})
+            if path == "/api/offline-sync":
+                user_id, user, _ = self.current_user()
+                if not user:
+                    return self.send_json(401, {"error": "Sign in required."})
+                operations = body.get("operations", [])
+                if not isinstance(operations, list) or len(operations) > 50:
+                    return self.send_json(400, {"error": "Send up to 50 offline operations at a time."})
+
+                def sync(state):
+                    results = []
+                    processed = state.setdefault("offlineOperations", [])
+                    for operation in operations:
+                        operation_id = str(operation.get("id", "")).strip()
+                        booking_id = str(operation.get("bookingId", "")).strip()
+                        phase = str(operation.get("phase", "")).strip()
+                        if not operation_id or not booking_id or phase not in ("pickup", "return"):
+                            results.append({"id": operation_id, "status": "failed", "error": "Invalid offline operation."})
+                            continue
+                        previous = next((row for row in processed if row["id"] == operation_id), None)
+                        if previous:
+                            results.append(previous["result"])
+                            continue
+                        booking = next((row for row in state["bookings"] if row["id"] == booking_id), None)
+                        if not booking or user_id not in (booking["borrowerId"], booking["ownerId"]):
+                            result = {"id": operation_id, "status": "failed", "error": "Booking not found or access denied."}
+                        elif phase == "pickup" and booking["status"] not in ("approved", "active"):
+                            result = {"id": operation_id, "status": "failed", "error": "Pickup is no longer available."}
+                        elif phase == "return" and booking["status"] not in ("active", "returning", "disputed"):
+                            result = {"id": operation_id, "status": "failed", "error": "Return is no longer available."}
+                        else:
+                            role = "owner" if booking["ownerId"] == user_id else "borrower"
+                            exchange_key = f"{phase}Exchange"
+                            if operation.get("type") == "code-exchange":
+                                codes = booking.get(f"{phase}Codes") or {}
+                                other_role = "borrower" if role == "owner" else "owner"
+                                if operation.get("enteredCode") != codes.get(other_role):
+                                    result = {"id": operation_id, "status": "failed", "error": "The handover code does not match."}
+                                else:
+                                    booking.setdefault(exchange_key, {})[role] = True
+                                    if phase == "return" and all(booking[exchange_key].get(item) for item in ("owner", "borrower")):
+                                        booking["status"] = "returning"
+                                    result = {"id": operation_id, "status": "synchronized", "booking": booking}
+                            else:
+                                checks = operation.get("checks")
+                                if not isinstance(checks, dict) or not all(isinstance(value, bool) for value in checks.values()):
+                                    result = {"id": operation_id, "status": "failed", "error": "Checklist data is invalid."}
+                                elif not all(checks.values()):
+                                    result = {"id": operation_id, "status": "failed", "error": "Complete the checklist before synchronizing."}
+                                else:
+                                    booking.setdefault(f"{phase}Checks", {})[role] = checks
+                                    booking.setdefault(f"{phase}Confirmed", {})[role] = True
+                                    both_confirmed = all(booking[f"{phase}Confirmed"].get(item) for item in ("owner", "borrower"))
+                                    if phase == "pickup" and both_confirmed:
+                                        booking["status"] = "active"
+                                    if phase == "return" and both_confirmed and not any(
+                                        dispute.get("bookingId") == booking_id and dispute.get("status") != "Resolved"
+                                        for dispute in state.get("disputes", [])
+                                    ):
+                                        booking["status"] = "done"
+                                    result = {"id": operation_id, "status": "synchronized", "booking": booking}
+                        processed.append({"id": operation_id, "result": result, "createdAt": now_iso()})
+                        results.append(result)
+                    state["offlineOperations"] = processed[-1000:]
+                    return results
+
+                results = DB.update_state(sync)
+                return self.send_json(200, {"results": results})
             if path == "/api/admin/seed":
                 user_id, user, _ = self.current_user()
                 if not user or user.get("role") != "admin":
@@ -1237,11 +1309,11 @@ class BorrowITHandler(SimpleHTTPRequestHandler):
                     return self.send_json(409, {"error": "Account deletion is blocked.", "reasons": reasons})
                 return self.send_json(202, {"request": request})
             if path == "/api/payment/method":
-                if not os.environ.get("STRIPE_SECRET_KEY"):
+                if not settings.stripe_secret_key:
                     return self.send_json(503, {"error": "A payment provider is not configured. No card or bank details were accepted."})
                 return self.send_json(501, {"error": "Payment tokenization is configured only through the provider-hosted component."})
             if path == "/api/identity/start":
-                if not os.environ.get("IDENTITY_PROVIDER_API_KEY"):
+                if not settings.identity_provider_api_key:
                     return self.send_json(503, {"error": "Identity verification provider credentials are not configured."})
                 return self.send_json(501, {"error": "Identity verification requires a provider-hosted verification session."})
             if path == "/api/state":
@@ -1367,8 +1439,9 @@ class BorrowITHandler(SimpleHTTPRequestHandler):
 
 
 if __name__ == "__main__":
-    scheduler = threading.Thread(target=notification_scheduler, daemon=True, name="borrowit-notifications")
-    scheduler.start()
+    if settings.notification_scheduler_enabled:
+        scheduler = threading.Thread(target=notification_scheduler, daemon=True, name="borrowit-notifications")
+        scheduler.start()
     server = ThreadingHTTPServer(("0.0.0.0", PORT), BorrowITHandler)
     print(f"BorrowIT server listening on http://localhost:{PORT}")
     print(f"SQLite database: {DB_PATH}")
