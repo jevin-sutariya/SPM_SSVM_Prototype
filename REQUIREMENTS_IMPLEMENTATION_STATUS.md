@@ -3,6 +3,10 @@
 Status legend: **Complete**, **Partial**, **Not Implemented**, or **Blocked**.
 The browser service suite has 45 executed tests and passed 45/45 after cache refresh. The backend endpoint suite has 6 executed tests and passed 6/6.
 
+Payment summaries use the shared `calculatePaymentBreakdown` logic. Refundable
+deposits are not owner income, and pending payment/deposit/payout states are
+described honestly.
+
 Latest UI verification: mobile 390×844 and desktop 1366×768 were opened in-browser. Both reported no horizontal overflow after the browse/header fixes. The 390px header displayed the notification, avatar, and navigation toggle; the desktop header displayed the desktop navigation, avatar, notification bell, and logout.
 
 | ID | Priority | Release | Previous D4 status | Current status | Files/modules | Test performed | Remaining work/external dependency |
@@ -11,7 +15,7 @@ Latest UI verification: mobile 390×844 and desktop 1366×768 were opened in-bro
 | A2 | Must | V1.1 beta | Partial/simulated | Partial | `Verification.js`, `server.py` | AUTH-005; mock identity and reviewer endpoint tests | Mock/manual review implemented; government provider credentials and encrypted document storage remain external |
 | A3 | Must | V1.2 (Must now) | Missing | Partial | `server.py`, `paymentService.js`, `Profile.js` | Controlled test-card API smoke tests | Real provider credentials and hosted components remain required; fake simulated tokens only |
 | A4 | Should | V1.2 | Missing | Partial | `Profile.js`, `main.js`, `server.py`, `storageService.js` | Account deletion API smoke coverage | Profile edit and obligation-checked one-month server deletion request implemented; final anonymization job remains |
-| B1 | Must | V1.1 beta | Partial | Partial | `CreateListing.js`, `ItemDetails.js`, `listingService.js` | LIST-001 to 004; 40-test browser suite | Multiple-photo UI, cover/reorder-ready image arrays, both mode and category condition implemented; server image persistence and availability calendar remain |
+| B1 | Must | V1.1 beta | Partial | Partial | `CreateListing.js`, `ItemDetails.js`, `listingService.js` | LIST-001 to 004; 45-test browser suite | Multiple-photo UI, cover/reorder-ready image arrays, both mode and category condition implemented; server image persistence and availability calendar remain |
 | B2 | Must | V1.1 beta | Complete | Complete | `CreateListing.js`, `listingService.js`, `constants.js` | LIST-001/002 | Provider deposit hold remains external |
 | B3 | Should | V1.2 | Missing | Not Implemented | — | Requirement audit | Implement geocoding/radius/custom-location filtering |
 | B4 | Must | V1.1 beta | Complete | Complete | `MyListings.js`, `listingService.js`, `main.js` | LIST-003/004 | No remaining core logic |

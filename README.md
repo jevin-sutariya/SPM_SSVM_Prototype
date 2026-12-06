@@ -134,3 +134,13 @@ Database migrations and backups:
   evidence upload provider is configured.
 - Real payments, bank payouts, identity review, and email recovery need external
   provider credentials and hosted/provider-specific implementation.
+
+## Payment breakdown rules
+
+- Rental fee: configured daily rental price × billable rental days.
+- Platform service fee: 10% of a positive rental fee, with a minimum $1 where configured.
+- Security deposit: listing deposit, excluded from rental income and owner payout.
+- Late fee: existing 1.5× daily-rate policy when overdue.
+- Checkout total: rental fee + service fee + security deposit.
+- Owner payout: final rental fee - final service fee + applicable late fee.
+- Deposit/refund/settlement labels remain pending until a provider or confirmed workflow completes them.

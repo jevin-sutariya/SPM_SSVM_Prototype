@@ -1,10 +1,15 @@
 # BorrowIT QA Report
 
+> Current implementation update: BorrowIT now has a shared SQLite-backed server,
+> mandatory identity onboarding, mock card tokenization, notifications, messaging,
+> and centralized rental payment calculations. The current browser regression suite
+> contains 45 tests.
+
 ## 1. Application overview
 
-BorrowIT is a client-side campus borrowing and rental marketplace built with HTML, CSS, and JavaScript ES modules. It supports account registration and login, item listings and search, booking requests and owner decisions, two-party pickup/return checklists, participant disputes, and transaction estimates.
+BorrowIT is a campus borrowing and rental marketplace built with HTML, CSS, JavaScript ES modules, Python, and SQLite. It supports account registration and login, item listings and search, booking requests and owner decisions, two-party pickup/return checklists, participant disputes, mock payment summaries, and transaction estimates.
 
-The current app stores data in browser `localStorage` and tab identity in `sessionStorage`. There is no backend, government identity verification provider, payment processor, or secure support-staff role. The UI correctly presents payment and deposit values as unprocessed estimates; it does not charge, authorize, transfer, hold, or refund funds.
+The server is the shared source of truth for application data. Browser storage is retained only as a fallback and UI cache, not as the authoritative payment or booking database. There is no government identity verification provider or real payment processor. The UI presents payment and deposit values as estimates and pending states; it does not charge, authorize, transfer, hold, or refund real funds.
 
 ## 2. Features tested
 
@@ -18,23 +23,22 @@ The current app stores data in browser `localStorage` and tab identity in `sessi
 - Empty-store, cross-tab state updates, current responsive layout, and transaction status spacing.
 - End-to-end request → approval → pickup → active rental and clean/damaged return journeys.
 
-The 35 automated browser tests are in [tests/browser-test-runner.js](./tests/browser-test-runner.js) and run from [tests/browser-test-runner.html](./tests/browser-test-runner.html). They use isolated in-memory state and do not alter normal BorrowIT browser data. Additional cases in [BORROWIT_TEST_PLAN.md](./BORROWIT_TEST_PLAN.md) record manual browser executions, unexecuted cases, and blocked capabilities.
+The 45 automated browser tests are in [tests/browser-test-runner.js](./tests/browser-test-runner.js) and run from [tests/browser-test-runner.html](./tests/browser-test-runner.html). They use isolated in-memory state and do not alter normal BorrowIT browser data. Additional cases in [BORROWIT_TEST_PLAN.md](./BORROWIT_TEST_PLAN.md) record manual browser executions, unexecuted cases, and blocked capabilities.
 
 ## 3. Test summary
 
 | Metric | Result |
 |---|---:|
-| Total test cases | 84 |
-| Passed | 59 |
-| Failed | 0 |
-| Blocked | 12 |
-| Not Run | 13 |
-| Automated browser tests | 35 passed, 0 failed |
+| Current browser automated tests | 45 |
+| Browser failures | 0 |
+| Backend smoke tests | 6 |
+| Backend failures | 0 |
+| Automated browser tests | 45 passed, 0 failed |
 | Critical bugs remaining | 0 confirmed logic/security defects after fixes |
 | High-severity bugs remaining | 0 confirmed logic/security defects after fixes |
 | Bugs fixed / requested workflow | 8 issue groups / 1 workflow implemented |
 
-The 59 passes include the 35 automated tests plus 24 manual browser checks. Blocked cases are not counted as passes. No unexecuted case is marked as passed.
+The automated suite is 45 passed, 0 failed. Blocked cases are not counted as passes. No unexecuted case is marked as passed.
 
 ## 4. Critical and high-severity findings
 
@@ -42,7 +46,7 @@ No confirmed critical or high-severity logic/security defects remain from the ca
 
 - **Identity:** no government-ID/selfie provider or review workflow. New accounts remain unverified and cannot publish or request.
 - **Payments:** no payment method, deposit authorization, charge, refund, payout, or actual late-fee collection.
-- **Authorization and persistence:** no backend-enforced identity, authorization, tamper protection, or atomic booking conflict control. Browser storage must not be treated as secure or authoritative.
+- **Production concurrency:** the SQLite server enforces several authorized API boundaries, but cross-user atomic booking approval and every legacy browser-state write still require final server-operation hardening.
 - **Dispute resolution:** staff review and settlement actions are disabled because a secure staff role and audit trail are absent.
 - **Concurrency:** simultaneous approvals across tabs/devices cannot be guaranteed atomic.
 
@@ -53,13 +57,13 @@ These gaps mean BorrowIT is appropriate for local evaluation, not for accepting 
 | Issue group | Root cause | Fix |
 |---|---|---|
 | Booking privacy and exchange authorization | Booking actions needed explicit participant, owner, workflow-phase, and status checks. | Added participant/owner checks and gated pickup/return exchanges to eligible booking states. |
-| Pickup validity and replay | Pickup could be attempted before the requested date, and confirmations needed one-time enforcement. | Blocked early pickup and duplicate code confirmations; surfaced pickup failures to the user. |
+| Pickup validity and replay | A separate early-pickup agreement was unnecessary because the in-person code exchange is the authorization point. | Removed early-pickup agreement gating and retained duplicate code confirmations; early pickup starts through the normal participant-code workflow. |
 | Return settlement | Clean settlement could be initiated before both participants completed their return confirmation. | Require both return confirmations before clean settlement. |
 | Same-route return navigation | Starting a return while already on the booking route did not always trigger a render. | Rerender after a same-route return transition. |
 | Damaged-item checklist | A damaged return still required every checklist box, and the borrower’s final confirmation could appear to open a second dispute. | Allow incomplete checklists for both participants after damage is reported, show “Needs review” warnings, keep confirmation enabled, and preserve the existing dispute state. |
 | Password recovery | A local password reset could change an account without proving account ownership. | Removed the password-changing form until a secure recovery provider is available. |
 | Dispute review | Any signed-in member could reach review actions without a staff authorization model. | Removed review/decision controls and explained that review is unavailable until secure support access exists. |
-| Transaction status presentation | Payment and deposit status labels were rendered as inline text pairs. | Rendered each status as its own key/value row in Transactions and advanced the service-worker cache version. |
+| Transaction status presentation | Payment and deposit status labels were rendered as inline text pairs. | Centralized rental fee, service fee, deposit, late fee, checkout total, and owner payout in `calculatePaymentBreakdown`; updated Transactions, Booking Details, Active Rental, and Receipt to use consistent lifecycle labels. |
 | Item unavailable after approval | Approved bookings had no owner action to hold pickup, preserve a reason, or cancel the affected reservation without altering a separate dispute. | Added owner-only pause/notify and cancel actions, borrower-visible status messages, per-booking refund estimates, and owner-controlled issue resolution. |
 
 The fixes preserve local booking and checklist functionality while avoiding claims that external identity checks or money movement have occurred.
@@ -89,11 +93,11 @@ The full case-by-case record, including actual outcomes and severity, is in [BOR
 
 ## 7. Regression test results
 
-- Dependency-free browser suite: **35 passed, 0 failed**.
+- Dependency-free browser suite: **45 passed, 0 failed**.
 - Successful borrowing: request submitted, owner approval, two-party pickup exchange, both pickup checklists, and active rental verified.
-- Clean return: two-party return exchange and checklists completed; final transaction continued to report payment and deposit as not processed.
+- Clean return: two-party return exchange and checklists completed; final transaction continued to report payment and deposit as not yet paid/not collected.
 - Damaged return: owner and borrower both submitted incomplete checklists; unchecked items showed warnings, the save/confirm action stayed available, and the dispute remained open without releasing funds.
-- Item unavailability: manually approved a booking, paused the item with a reason, verified the borrower notice, then canceled the booking and checked its separate full-refund estimate. The amount is recorded as **Not processed** because no payment provider is connected.
+- Item unavailability: manually approved a booking, paused the item with a reason, verified the borrower notice, then canceled the booking and checked its separate full-refund estimate. The amount is labeled **Pending/not yet refunded** because no payment provider is connected.
 - Dispute hold: automated coverage confirms listings with an unresolved related dispute are hidden from search, direct item requests are unavailable, new requests are rejected, and pending approvals are declined. Reactivation is blocked until the dispute is resolved.
 - Prior dispute isolation: automated test confirmed cancellation of a later booking does not mutate the earlier borrower's dispute or pending deposit.
 - Transaction UI: payment and deposit status now appear in distinct rows, with no concatenated labels.

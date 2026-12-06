@@ -26,6 +26,7 @@
 - Header cache: service-worker cache bumped; stale Profile/header caches were unregistered during verification.
 - Mobile logout/menu: logout was moved to the mobile menu and the desktop logout remains in the desktop header.
 - Notifications: header dropdown and mark-read actions implemented.
+- Payment breakdown: centralized rental, fee, deposit, late-fee, payout, and total calculations verified across browser tests.
 
 ## Remaining unverified/external items
 
