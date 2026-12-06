@@ -53,6 +53,10 @@ def main():
         """
         <style>
         [data-testid="stHeader"], [data-testid="stToolbar"] { display: none; }
+        html, body, [data-testid="stApp"], [data-testid="stAppViewContainer"],
+        [data-testid="stMain"], [data-testid="stMainBlockContainer"] {
+            overflow: hidden !important;
+        }
         [data-testid="stAppViewContainer"],
         [data-testid="stAppViewContainer"] > .main,
         [data-testid="stMainBlockContainer"],
@@ -66,13 +70,18 @@ def main():
             margin: 0 !important;
         }
         .borrowit-frame {
+            position: fixed;
+            inset: 0;
             display: block;
-            width: 100%;
+            width: 100vw !important;
             height: 100vh;
-            min-height: 680px;
+            height: 100dvh;
+            min-height: 0;
             border: 0;
             margin: 0;
             padding: 0;
+            overflow: auto;
+            z-index: 1;
         }
         </style>
         """,
